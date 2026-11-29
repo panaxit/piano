@@ -625,9 +625,10 @@ function drawFallingNote(event, key, beat, width, height, pixelsPerBeat) {
     pen.lineWidth = 1.5;
     pen.strokeRect(x + .75, top + .75, blockWidth - 1.5, blockHeight - 1.5);
   }
-  if (key.accidental && blockHeight >= 13 && blockWidth >= 8) {
+  if (key.accidental && blockHeight >= 9 && blockWidth >= 5) {
     pen.fillStyle = '#14241b';
-    pen.font = 'bold 12px system-ui';
+    const fontSize = Math.min(12, blockHeight - 1);
+    pen.font = 'bold ' + fontSize + 'px system-ui';
     pen.textAlign = 'center';
     pen.textBaseline = 'middle';
     pen.fillText(key.accidental, center, top + Math.min(blockHeight / 2, 10), blockWidth - 1);
