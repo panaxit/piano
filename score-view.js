@@ -127,7 +127,9 @@ function followScoreSystem(beat) {
     for (const system of scoreSystems) {
       // Measure the fixed hit area so sounding pitch labels cannot move the paper.
       const bounds = (system.group.querySelector('.score-measure') || system.group).getBoundingClientRect();
-      system.scrollTop = Math.max(0, bounds.top - staff.top);
+      // Leave room for the treble annotation above the first visible notes.
+      const labelClearance = 16;
+      system.scrollTop = Math.max(0, bounds.top - staff.top - labelClearance);
     }
     const last = scoreSystems.at(-1);
     const trailing = Math.max(0, viewport.clientHeight + last.scrollTop - staff.height);
@@ -185,6 +187,22 @@ function highlightScore(beat) {
       label.setAttribute('text-anchor', 'middle');
       label.textContent = note.label;
       note.group.appendChild(label);
+      const viewBox = label.ownerSVGElement.viewBox.baseVal;
+      if (viewBox.width > 0) {
+        const margin = 3;
+        const left = viewBox.x + margin;
+        const right = viewBox.x + viewBox.width - margin;
+        const bounds = label.getBBox();
+        const maxWidth = right - left;
+        if (bounds.width > maxWidth) {
+          label.setAttribute('textLength', maxWidth);
+          label.setAttribute('lengthAdjust', 'spacingAndGlyphs');
+          label.setAttribute('x', (left + right) / 2);
+        } else {
+          const offset = Math.max(left - bounds.x, Math.min(0, right - bounds.x - bounds.width));
+          if (offset) label.setAttribute('x', box.x + box.width / 2 + offset);
+        }
+      }
       note.annotation = label;
     }
   }
@@ -212,7 +230,7 @@ function engravePhrase(bars, width) {
   let tune, targets;
   try {
     [tune] = ABCJS.renderAbc(surface, abc, {add_classes:true, responsive:'resize',
-      staffwidth:width, wrap:{minSpacing:1.6}, paddingtop:8, paddingbottom:8});
+      staffwidth:width, wrap:{minSpacing:1.6}, paddingtop:24, paddingbottom:24});
     targets = addMeasureTargets(surface, bars);
   } finally {
     staging.remove();

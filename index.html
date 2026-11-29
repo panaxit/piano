@@ -188,10 +188,10 @@ dialog h2{font-size:1.1rem;margin:0}.sequence{display:grid;grid-template-columns
 </section>
 <div class="feedback"><p id="catalogStatus" class="hint" role="status" hidden></p><span id="status" class="sr-only" role="status">Listo para tocar</span>
 </div></div>
-<dialog id="allBars" aria-labelledby="allTitle"><form method="dialog"><h2 id="allTitle">Recorrido completo</h2><button>Cerrar</button></form><div id="sequence" class="sequence"></div></dialog>
+<template id="allBarsTemplate"><dialog id="allBars" aria-labelledby="allTitle"><form method="dialog"><h2 id="allTitle">Recorrido completo</h2><button>Cerrar</button></form><div class="sequence"></div></dialog></template>
 </main>
 <script src="abcjs.js"></script>
-<script src="score-view.js?v=subtle-hit1"></script>
+<script src="score-view.js?v=label-margins1"></script>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
@@ -410,6 +410,12 @@ function rebuildKeyboard() {
 }
 
 
+const allBarsTemplate = $('allBarsTemplate');
+const allBars = allBarsTemplate.content.firstElementChild;
+const sequence = allBars.querySelector('.sequence');
+allBars.addEventListener('close', () => {
+  if (!allBars.open) allBars.remove();
+});
 const phraseButtons = [];
 const beatDots = [...document.querySelectorAll('.dot')];
 let currentMeasureButton = null;
@@ -447,13 +453,14 @@ function jumpButton(label, beat, closeDialog = false) {
   const button = document.createElement('button');
   button.textContent = label;
   button.onclick = () => {
-    if (closeDialog) $('allBars').close();
+    if (closeDialog) allBars.close();
     go(beat);
   };
   return button;
 }
 function buildSequence() {
-  $('sequence').replaceChildren();
+  if (allBars.open) allBars.close();
+  sequence.replaceChildren();
   activePhraseButton = null;
   $('phraseRail').replaceChildren();
   $('barStrip').replaceChildren();
@@ -467,7 +474,7 @@ function buildSequence() {
     const group = document.createElement('div');
     group.className = 'chords';
     section.append(jumpButton(phrase.label, phrase.start, true), group);
-    $('sequence').append(section);
+    sequence.append(section);
     for (const ch of chords.filter(ch => ch.row === phrase.row)) {
       const button = jumpButton(chordLabel(ch.c), ch.start, true);
       group.append(button);
@@ -507,7 +514,14 @@ function selectPanel(id) {
 for (const btn of document.querySelectorAll('[data-panel]'))
   btn.onclick = () => selectPanel(btn.getAttribute('aria-pressed') === 'true' ? null : btn.dataset.panel);
 selectPanel('library');
-$('showAll').onclick = () => $('allBars').showModal();
+$('showAll').onclick = () => {
+  // XOver removes open dialogs on history navigation. Keep the list available off-DOM.
+  if (!allBars.isConnected) {
+    allBars.removeAttribute('open');
+    allBarsTemplate.before(allBars);
+  }
+  allBars.showModal();
+};
 $('viewSwitch').onclick = () => {
   const score = $('scorePanel').hidden;
   const resume = preparing || (playing && score);
