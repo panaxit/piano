@@ -420,8 +420,8 @@ Object.defineProperty(xover.storehouse, 'sources', {
 			let file_name, name, headers;
 			if (instanceOf.call(key, URL)) {
 				file_name = key.href;
-				name = key.hash;
-				headers = [...key.headers];
+				name = key.hash || key.href;
+				headers = [...(key.headers || [])];
 			} else {
 				file_name = key;
 				name = key;
@@ -449,13 +449,21 @@ Object.defineProperty(xover.storehouse, 'sources', {
 				if (records.length == 1) return records[0][1];
 				return records;
 			} else if (instanceOf.call(key, Request)) {
-				let records;
-				tags = [key.url, ...key.tags]
-				do {
-					records = await store.get(tags.shift());
-				} while (!records && tags.length)
+				let records;/*TODO: Revisar este cambio de la IA*/
+				// Store tags are the keys used by Store.save(); try them before the URL cache.
+				const candidates = [key.tag, ...(key.tags || []), key.url?.hash || undefined, key.url].filter(value => value != null);
+				for (const candidate of candidates) {
+					records = await store.get(candidate);
+					if (records) break;
+				}
 				return records;
 			} else {
+				// Tags may include non-key objects. They are not IndexedDB cache entries.
+				try { indexedDB.cmp(key, key); }
+				catch (error) {
+					if (error.name === 'DataError') return null;
+					throw error;
+				}
 				let record = await _get(key);
 				if (record?.file) {
 					// Inject metadata for easier usage
@@ -719,8 +727,6 @@ xover.init = async function () {
 			// Finish the initial DOM pass before signalling initialization.  A pageshow
 			// can otherwise start a second pass while these sections are still merging.
 			await xover.site.sections.render();
-			//let active = xover.stores.active;
-			//active && !document.querySelector(`[id="${self.tag.replace(/^#/, "")}"]`) && !sections.find(section => section.store == active && !section.hasAttribute("xo-stylesheet")) && await active.render(); // store will render only if there isn't any section requesting it and it doesn't have xo-stylesheet attribute
 
 			return Promise.resolve();
 		} catch (e) {
@@ -729,8 +735,10 @@ xover.init = async function () {
 	}).catch(e => {
 		this.init.status = 'error';
 		console.error(e);
-        /*return*/ Promise.reject(e); // Ommited return to prevent hitting multiple times unhandled rejection
+		throw e;
 	}).finally(async () => {
+		// Retain the rejected initialization promise; do not announce success on failure.
+		if (this.init.status === 'error') return;
 		this.init.initializing = 'done';
 		progress_renders = await progress_renders || [];
 		window.dispatchEvent(new xover.listener.Event(`xover-initialized`, { progress_renders }, this));
@@ -784,6 +792,7 @@ xover.dom.Observer = function (target_node = window.document) {
 
 	const document = (target_node.ownerDocument || target_node);
 	const observer = new MutationObserver((mutationsList, observer) => {
+		xover.waitFor?.resumeDOM?.();
 		if ([DragEvent].includes((event || {}).constructor)) return;
 		let url = document.url;
 		for (let [, handlers] of xover.listener.get('intersect') || []) {
@@ -1560,12 +1569,13 @@ xover.initializeElementListeners = function (document = window.document) {
 		}
 	});
 
-	document.querySelectorAll('textarea').forEach(el => el.addEventListener('mouseup', function () {
-		let el = event.srcElement;
+	document.querySelectorAll('textarea').forEach(el => el.addEventListener('mouseup', function (event) {
+		let el = event.currentTarget;
 		let scope = el.scope;
 		if (scope instanceof Attr) {
-			scope.parentNode.set(`height:${scope.localName}`, el.offsetHeight, { silent: true });
-			scope.parentNode.set(`width:${scope.localName}`, el.offsetWidth, { silent: true });
+			if (!scope.ownerElement) return;
+			scope.ownerElement.set(`height:${scope.localName}`, el.offsetHeight, { silent: true });
+			scope.ownerElement.set(`width:${scope.localName}`, el.offsetWidth, { silent: true });
 		} else if (scope instanceof Element) {
 			scope.set('state:height', el.offsetHeight, { silent: true });
 			scope.set('state:width', el.offsetWidth, { silent: true });
@@ -1851,6 +1861,7 @@ xover.evaluateReferencers = xover.signal.update;
 xover.json = {};
 
 xover.listener = new Map();
+xover.listener.objects = new WeakMap();
 xover.listener.resolve = function (handler) {
 	if (typeof handler === 'function') return handler;
 	if (typeof handler !== 'string') return;
@@ -1865,8 +1876,8 @@ xover.listener.event_handler = function (event, el) {
 	window.dispatchEvent(new xover.listener.Event(event.type, { event: event }, el));
 };
 xover.listener.params = {};
-xover.listener.Event = function (event_name, params = {}, context = (event || {}).srcElement) {
-	if (!(this instanceof xover.listener.Event)) return new xover.listener.Event(event_name, params, context);
+xover.listener.Event = function (event_name, params = {}, context = (event || {}).srcElement, sourceEvent = event && event.srcEvent || event) {
+	if (!(this instanceof xover.listener.Event)) return new xover.listener.Event(event_name, params, context, sourceEvent);
 	//let _event = new CustomEvent(event_name, { detail: params, cancelable: true });
 	let node;
 	let [scoped_event, predicate] = event_name.split(/::/);
@@ -1877,7 +1888,7 @@ xover.listener.Event = function (event_name, params = {}, context = (event || {}
 	let args = context instanceof ErrorEvent && { message: event.message, filename: event.filename, lineno: event.lineno, colno: event.colno } || context instanceof Event && {} || { detail: params, cancelable: true };
 	let _event = eval(`new ${(context instanceof ErrorEvent) && context.constructor.name || 'CustomEvent'}(${context instanceof Event && `'${context.constructor.name}'` || 'scoped_event'}, {cancelable: true, bubbles: true, ...args})`);
 	if (!xo.listener.get(event_name)) return _event; //optimize by returning simple event if no listener
-	let _srcEvent = event && event.srcEvent || event;
+	let _srcEvent = sourceEvent;
 	Object.defineProperty(_event, 'srcEvent', {
 		get: function () {
 			return _srcEvent;
@@ -1931,6 +1942,7 @@ xover.listener.Event = function (event_name, params = {}, context = (event || {}
 			_event.detail["target"] = _event.detail["target"] || context.documentElement;
 			_event.detail["settings"] = _event.detail["settings"] || context.settings;
 			_event.detail["document"] = _event.detail["document"] || context.document;
+			_event.detail["json"] = _event.detail["json"] || context.json;
 			_event.detail["body"] = _event.detail["body"] || context.body;
 			_event.detail["bodyType"] = _event.detail["bodyType"] || context.bodyType;
 			_event.detail["status"] = _event.detail["status"] || context.status;
@@ -2043,8 +2055,11 @@ Object.defineProperty(xover.listener, 'matches', {
 					...(event_tags || []),
 					...(context && context.tags || []),
 					context && context.tag
-				].filter(Boolean));
-				let handlers = [...xover.listener.get(event_type).values()].map((predicate) => [...predicate.entries()]).flat().map(([predicate, fn]) => [predicate || '', fn]);
+				].filter(Boolean));/*TODO: Revisar este cambio de la IA*/
+				let handlers = [
+					...[...(xover.listener.get(event_type)?.values() || [])].flatMap(predicates => [...predicates.entries()]),
+					...[...(xover.listener.objects.get(context)?.get(event_type)?.values() || [])].map(handler => [context, handler])
+				].map(([predicate, fn]) => [predicate || '', fn]);
 				for (let [, handler] of handlers
 					.filter(([predicate, handler]) => {
 						const matches_tag = !handler.tag ||
@@ -2053,6 +2068,7 @@ Object.defineProperty(xover.listener, 'matches', {
 							(/^#([^:]+):\*$/.test(handler.tag) && [...tags].some(tag =>
 								typeof tag === 'string' && tag.replace(/^#/, '').startsWith(`${handler.tag.slice(1, -2)}:`)
 							));
+						if (predicate && typeof predicate === 'object') return matches_tag && context === predicate;
 						const matches_predicate = predicate
 							? predicate[0] == '#' && (
 								tags.has(predicate) ||
@@ -2076,7 +2092,7 @@ Object.defineProperty(xover.listener, 'matches', {
 					)
 				) {
 					handler.context = context;
-					fns.set(`[${handler.selectors.join(',')}]=>${handler.toString()}`, handler);
+					fns.set(handler.key || `[${handler.selectors.join(',')}]=>${handler.toString()}`, handler);
 				}
 				context = ["click"].includes(event_type) ? context.parentNode : null;
 			}
@@ -2603,13 +2619,15 @@ Object.defineProperty(xover.listener, 'off', {
 
 Object.defineProperty(xover.listener, 'on', {
 	value: function (...args) {
-		let name_or_list = [], handler
+		let name_or_list = [], handler, target
 		for (let i = args.length - 1; i >= 0; --i) {
 			if (!args[i]) continue;
 			let item = args.shift();
 			if (typeof (item) == 'function') {
 				handler = item;
 				break;
+			} else if (typeof item === 'object' && !Array.isArray(item)) {
+				target = item;
 			} else if (item.constructor === [].constructor) {
 				name_or_list = name_or_list.concat(item);
 			} else {
@@ -2682,11 +2700,20 @@ Object.defineProperty(xover.listener, 'on', {
 				}
 				handler.conditions.push(params);
 			}
-
+			/*TODO: Revisar este cambio de la IA*/
+			if (target) {
+				if (!xover.listener.has(base_event)) xover.listener.set(base_event, new Map());
+				if (!xover.listener.objects.has(target)) xover.listener.objects.set(target, new Map());
+				const events = xover.listener.objects.get(target);
+				if (!events.has(base_event)) events.set(base_event, new Map());
+				events.get(base_event).set(`[${handler.selectors.join(',')}]=>${handler.toString()}`, handler);
+				continue;
+			}
 			let event_array = xover.listener.get(base_event) || new Map();
-			let handler_map = event_array.get(`[${handler.selectors.join(',')}]=>${handler.name || handler.toString()}`) || new Map();
+			const handler_key = handler.key || `[${handler.selectors.join(',')}]=>${handler.name || handler.toString()}`;
+			let handler_map = event_array.get(handler_key) || new Map();
 			handler_map.set(predicate, handler);
-			event_array.set(`[${handler.selectors.join(',')}]=>${handler.name || handler.toString()}`, handler_map);
+			event_array.set(handler_key, handler_map);
 			xover.listener.set(base_event, event_array);
 
 			if (predicate) {
@@ -2795,7 +2822,7 @@ xover.listener.on(['pageshow', 'popstate'], async function (event) {
 	}
 	//xover.waitFor(location.hash || document.firstElementChild, 10000).then(target => target.dispatch('scrollIntoView'));
 	if (event.defaultPrevented) return;
-	(location.search || '').length > 1 && [...xover.site.sections].filter(section => section.store === xover.stores.seed).map(el => [el, el.stylesheet]).filter(([el, stylesheet]) => stylesheet && stylesheet.selectSingleNode(`//xsl:stylesheet/xsl:param[starts-with(@name,'searchParams:')]`)).forEach(([el]) => el.render());
+	xover.site.searchParams.render();
 	if (xover.session.status == 'authorizing') xover.session.status = null;
 	xover.session.store_id = xover.session.store_id;
 	if (event.type == 'popstate' || event.persisted) {
@@ -2910,7 +2937,7 @@ xover.Manifest = function (manifest = {}) {
 					}
 					return result
 				}
-			} else if (key in self) {
+			} else if (Object.hasOwn(self, key) || key in self) {
 				source = self[key];
 				if (typeof (source) == 'function') {
 					return source;
@@ -2920,12 +2947,12 @@ xover.Manifest = function (manifest = {}) {
 				}
 				return source;
 			}
-			source = Object.keys(self).reverse().find(manifest_key => key[0] == '#' && manifest_key[1] && manifest_key === '#' + xover.URL(key.substring(1)).pathname.slice(location.pathname.length) || manifest_key[0] === '^' && key.matches(manifest_key));
+			source = Object.keys(self).reverse().find(manifest_key => key[0] == '#' && manifest_key[1] && manifest_key === '#' + xover.URL(key.substring(1))?.pathname.slice(location.pathname.length) || manifest_key[0] === '^' && key.matches(manifest_key));
 			if (/^\^/.test(source)) {
-				source = xover.json.evaluate.call(new RegExp(source, "gi"), xover.manifest.sources[source], key)
+				source = xover.json.evaluate.call(new RegExp(source, "gi"), self[source], key)
 				self[key] = source
 			} else if (source) {
-				source = xover.manifest.sources[source];
+				source = self[source];
 			} else if (key.indexOf(".") != -1) {
 				source = key;
 			}
@@ -2937,7 +2964,8 @@ xover.Manifest = function (manifest = {}) {
 		},
 		has: function (self, key) {
 			if (Object.hasOwn(self || {}, key)) {
-				return self[key] !== null && self[key] !== undefined && self[key] !== false;
+				if (self[key] === true) return (key in xover.sources.defaults);
+				return !([null, false, undefined].includes(self[key]));
 			}
 			return Object.keys(self || {}).some(manifest_key =>
 				manifest_key[0] === '^'
@@ -3199,6 +3227,32 @@ xover.server = new Proxy({}, {
 				return Promise.reject(`Endpoint "${key}" not configured in manifest`);
 			}
 			let endpoint = xover.manifest.server[key];
+			if (endpoint && endpoint.constructor === {}.constructor) {
+				const [route, routeParameters] = Object.entries(endpoint)[0] || [];
+				const routeMatch = route && route.match(/^(?:(GET|HEAD|POST|PUT|DELETE|PATCH|OPTIONS|TRACE)\s+)?(.+)$/i);
+				const target = routeMatch && routeMatch[2];
+				if (target && target.startsWith('server:')) {
+					const targetKey = target.slice('server:'.length);
+					const query = new URLSearchParams();
+					const headers = new Headers();
+					for (const [parameter, value] of Object.entries(routeParameters || {})) {
+						if (parameter.startsWith('^')) headers.set(parameter.slice(1), value);
+						else query.set(parameter, value);
+					}
+					const delegatedArgs = [query, ...args];
+					const method = routeMatch[1];
+					if (method || [...headers].length) {
+						delegatedArgs.push({ ...(method ? { method: method.toUpperCase() } : {}), headers });
+					}
+					const targetEndpoint = xover.manifest.server[targetKey];
+					if (typeof targetEndpoint !== 'string') {
+						throw new Error(`Endpoint "${targetKey}" must resolve to a URL`);
+					}
+					const delegatedRequest = xover.Request.call(this, targetEndpoint, ...delegatedArgs);
+					delegatedRequest.tags.add(`#server:${targetKey}`);
+					return delegatedRequest.fetch.call(this === xover.server ? delegatedRequest : this);
+				}
+			}
 			let url;
 			let self = this;
 			//if (endpoint.constructor === {}.constructor) {
@@ -3873,63 +3927,86 @@ Object.defineProperty(xover.site, 'hash', {
 	, enumerable: false
 });
 
-class SearchParams {
-	constructor(queryString) {
-		this.params = new URLSearchParams(queryString);
-		this.handlers = new Map();
+class SearchParams extends URLSearchParams {/*TODO: Revisar este cambio de la IA*/
+	constructor(queryString, url) {
+		super(queryString);
+		// Extend the existing instance so URL.searchParams stays linked to its URL.
+		const params = queryString instanceof URLSearchParams ? Object.setPrototypeOf(queryString, new.target.prototype) : this;
+		Object.defineProperty(params, 'url', { value: url, writable: true, configurable: true });
+		return params;
 	}
 
-	set(param, value, action = 'push') {
-		let current_state = Object.assign({}, history.state, { active: history.state.active, prev: { searchParams: Object.fromEntries([...this.params.entries()]) } });
-		if (value === null) {
-			this.params.delete(param);
-		} else {
-			this.params.set(param, value != undefined ? value : "");
+	get params() { return this; }
+
+	get document() {
+		if (this.url === location) return xover.stores.seed.document;
+		const source = this.url?.source;
+		return source?.url === this.url ? source?.document : undefined;
+	}
+
+	static forDocument(document) {
+		const source = document?.source;
+		const params = source?.url?.searchParams || document?.url?.searchParams;
+		if ((source?.document || document) !== xover.stores.seed.document) return params || new URLSearchParams();
+		const current = new URLSearchParams(params);
+		for (const [name, value] of new URLSearchParams(location.search)) current.set(name, value);
+		return current;
+	}
+
+	render(param) {
+		const document = this.document;
+		if (!document) return;
+		for (const section of xover.site.sections.filter(section => xover.references.scopeDocument.call(section) === document)) {
+			const params = section.stylesheet?.selectNodes(`//xsl:stylesheet/xsl:param[starts-with(@name,'searchParams:')]`) || [];
+			if (params.some(node => param == null || node.getAttribute('name') === `searchParams:${param}`)) section.render();
 		}
-		let searchText = this.params.toString();
-		history[`${action}State`](current_state, {}, location.pathname + (searchText ? `?${searchText}` : '').replace(/=(&|$)/g, '') + (location.hash || ''));
-		window.dispatchEvent(new xover.listener.Event(`searchParams`, { param, params: { ...Object.fromEntries([...this.params.entries()]) } }, this));
-		xover.site.sections.map(el => [el, el.stylesheet]).filter(([el, stylesheet]) => stylesheet && stylesheet.selectSingleNode(`//xsl:stylesheet/xsl:param[starts-with(@name,'searchParams:${param}')]`)).forEach(([el]) => el.render());
-	}
-
-	get(param) {
-		return this.params.get(param);
 	}
 
 	toggle(param, value, else_value) {
-		if (this.get(param) != value) {
-			this.set(param, value)
-		} else if (!else_value) {
-			this.set(param, null)
-		} else {
-			this.set(param, else_value)
+		if (this.get(param) != value) this.set(param, value);
+		else if (!else_value) this.delete(param);
+		else this.set(param, else_value);
+	}
+	set(param, value, action) {
+		return value === null ? this._mutate('delete', [param], action) : this._mutate('set', [param, value ?? ''], action);
+	}
+	delete(...args) { return this._mutate('delete', args); }
+	append(...args) { return this._mutate('append', args); }
+	sort() { return this._mutate('sort', []); }
+
+	_mutate(method, args, action = 'push') {
+		const previous = this.toString();
+		const previousParams = Object.fromEntries(this);
+		const param = args[0];
+		const previousValue = param == null ? undefined : this.get(param);
+		const result = URLSearchParams.prototype[method].apply(this, args);
+		if (this.toString() !== previous) {
+			const value = param == null ? undefined : this.get(param);
+			window.dispatchEvent(new xover.listener.Event('searchParams', {
+				param, params: Object.fromEntries(this), previousParams, previousValue, value, action
+			}, this));
+			this.url?.notifyChange?.({ param, previousValue, value, reason: 'searchParams' });
+			this.render(param);
 		}
+		return result;
 	}
+}
 
-	entries() {
-		return [...this.params];
-	}
-
-	delete(param) {
-		return this.set(param, null);
-	}
-
-	has(param) {
-		return this.params.has(param);
-	}
-
-	toString() {
-		return this.params.toString();
-	}
+// Preserve the site's legacy array return value for entries().
+class LocationSearchParams extends SearchParams {
+	entries() { return [...super.entries()]; }
 }
 
 Object.defineProperty(xover.site, 'searchParams', {
 	get() {
-		const observableParams = new SearchParams(location.search);
-
-		return observableParams
-	}
-	, enumerable: false
+		const params = new LocationSearchParams(location.search, location);
+		xover.listener.on('searchParams', params, function ({ previousParams, action }) {
+			const current_state = Object.assign({}, history.state, { active: history.state?.active, prev: { searchParams: previousParams } });
+			const searchText = this.toString();
+			history[`${action}State`](current_state, {}, location.pathname + (searchText ? `?${searchText}` : '').replace(/=(&|$)/g, '') + (location.hash || ''));
+		}, { priority: 1 });
+		return params;
+	}, enumerable: false
 });
 
 Object.defineProperty(xover.site, 'state', {
@@ -3999,6 +4076,7 @@ Object.defineProperty(xover.site, 'stylesheets', {
 });
 
 xover.sections = new Set();
+const active_store_views = new WeakMap();
 Object.defineProperty(xover.site, 'sections', {
 	get() {
 		let sections = new Proxy(Array.from(xover.sections), {
@@ -4243,18 +4321,8 @@ Object.defineProperty(xover.site, 'active', {
 		const changed = history.state.active === undefined ? true : xover.stores[tag] !== xover.stores.active;
 		history.state.active = tag;
 		if (changed) {
-			let active_store = xover.stores.active;
-			const sections = [...xover.sections].filter(el => active_store.contains(el.store));
-			if (sections.length) {
-				for (const section of sections) {
-					if (section.initialChildNodes) {
-						section.replaceContent(section.initialChildNodes || [])
-					}
-					section.render()
-				}
-			} else {
-				xover.stores.active.render()
-			}
+			// The store renders both its own view and the sections bound to it.
+			xover.stores.active.render();
 		}
 		/*
 		let store = xover.stores[tag];
@@ -4645,6 +4713,7 @@ xover.xml.parseErrors = function (result, sXML, options, context) {
 
 	if (!result || !result.getElementsByTagName) return result
 	if ((result.getElementsByTagName('parsererror').length || 0) == 0) return result
+	if (options.silent) return false
 
 	for (let parsererror of [...result.querySelectorAll('parsererror div, parsererror sourcetext')]) {
 		let message = parsererror.nodeName == 'sourcetext'
@@ -4716,6 +4785,7 @@ xover.xml.parseErrors = function (result, sXML, options, context) {
 xover.Source = function (tag_name) {
 	const tag = tag_name;
 	if (!(this instanceof xover.Source)) return new xover.Source(tag);
+	this.tags = new Set(tag ? [tag] : []);
 	let expiration_ms = function (expiry) {
 		if (expiry == null) return null;
 		let ms = 0;
@@ -4903,6 +4973,8 @@ xover.Source = function (tag_name) {
 			await xover.ready;
 			let progress;
 			let tag = self.tag;
+			const context = target && target.constructor === Object ? target : { target };
+			target = context.target;
 			render_manager.set(target, render_manager.get(target) || xover.delay(1).then(async () => {
 				//if (xover.stores.seed === self && !xover.site.sections[tag].length) {
 				//    progress = xover.sources['loading.xslt'].render({ action: "append" });
@@ -4916,23 +4988,29 @@ xover.Source = function (tag_name) {
 				}
 				let document = __document;
 				window.dispatchEvent(new xover.listener.Event('beforeRender', { store: this, tag, document }, this));
-				let renders = [];
+				let renders = [];/*TODO: Revisar este cambio de la IA*/
 				let sections = !target && xover.site.sections.filter(el => el.store && el.store === self) || [];
-				let stylesheets = [..._store_stylesheets, ...document.stylesheets].distinct();
+				const invocation_source = target && target.getAttributeNode && target.getAttributeNode("xo-stylesheet");
+				const invocation_stylesheet = context.document || context.href || invocation_source;
+				let stylesheets = invocation_stylesheet
+					? [{ ...context, target, href: context.href || invocation_source && invocation_source.value, store: self }]
+					: [..._store_stylesheets, ...document.stylesheets].distinct();
 				if (sections.length) {
 					renders = renders.concat(sections.map(el => el.render()));
 				}
-				if (stylesheets.length) {
+				if (stylesheets.length && !invocation_stylesheet) {
 					stylesheets = stylesheets.map(stylesheet => Object.fromEntries(Object.entries(xover.json.fromAttributes(stylesheet.data)).concat([["document", stylesheet.document], ["store", tag]])));
 					if (target) {
 						for (let stylesheet of stylesheets) {
 							stylesheet.srcElement = target;
 						}
 					}
-					renders = renders.concat(document.render(stylesheets))
 				}
+				if (stylesheets.length) renders = renders.concat(document.render(stylesheets));
 				renders = await Promise.all(renders);
-				if (!renders.length && (target || active_store === self)) document.render({ target: target || window.document.body, store: self });
+				if (!renders.length) {
+				renders = [await document.render({ target, store: self })].flat();
+				}
 				return renders;
 			}).then((renders) => {
 				window.dispatchEvent(new xover.listener.Event('domLoaded', { targets: renders }, this));
@@ -4977,16 +5055,29 @@ for (let prop of ['$', '$$', 'normalizeNamespaces', 'querySelector', 'querySelec
 Object.defineProperty(xover.Source.prototype, `fetch`, {
 	get: function () {
 		const self = this;
-		return async function (...args) {
+		return function (...args) {
+			if (self.fetching) return self.fetching;
+			// Defer execution one microtask so `fetching` is visible to listeners
+			// before beforeFetch is dispatched.
+			self.fetching = Promise.resolve().then(() => (async function () {
 			let target = this === self || !this ? self.document : this;
 			let document = self.document;
-			let url = self.url;
 			let response, request;
 			try {
-				request = url.request.call(target === document ? self : target);
+				//let source_event = new xover.listener.Event('beforeFetch', { source: self, document, url: self.url }, self);
+				//window.dispatchEvent(source_event);
+				//await source_event.detail.returnValue;
+				//if (source_event.cancelBubble || source_event.defaultPrevented) return;
+				let url = self.url.clone();
+				request = url.request.call(target);
 				request.source = document.source || self;
 				request.target = target;
+				for (const tag of self.tags) request.tags.add(tag);
 				response = await request.fetch.call(target, ...args);
+				for (const tag of request.tags) self.tags.add(tag);
+				if (target === document) self.url.appliedHref = request.url.appliedHref;
+				let applied_request = xover.requests.get(target) || request;
+				for (const tag of applied_request.tags) self.tags.add(tag);
 				return Promise.resolve(response);
 			} catch (e) {
 				//if (!e) {
@@ -5009,12 +5100,15 @@ Object.defineProperty(xover.Source.prototype, `fetch`, {
 				return Promise.reject(e);
 				//}
 			} finally {
+				delete self.fetching;
 				if (!target) return;
 				let document = [Node.DOCUMENT_NODE, Node.DOCUMENT_FRAGMENT_NODE].includes(target.nodeType) ? target : target.ownerDocument;
 				for (section of xover.site.sections.filter(section => [target, document].includes(section.store) || [target, document].includes(section.source))) {
 					section.render()
 				}
 			}
+			}).call(this));
+			return self.fetching;
 		}
 	}
 });
@@ -5072,6 +5166,7 @@ xover.getSource = function (key) {
 		: xover.normalizeKey(manifest_key);
 	if (self.has(manifest_key)) {
 		let document = self.get(manifest_key);
+		document.source && document.source.tags.add(key);
 		if (typeof key === 'string' && key !== manifest_key) {
 			self.set(xover.normalizeKey(key), document);
 		}
@@ -5083,6 +5178,7 @@ xover.getSource = function (key) {
 	} else if (mapped && typeof (manifest_source) === 'string') {
 		let source = xover.sources[manifest_source];
 		if (instanceOf.call(source, Document, DocumentFragment)) {
+			source.source && source.source.tags.add(key);
 			self.set(manifest_key, source);
 			return source;
 		}
@@ -5704,10 +5800,20 @@ xover.URL = function (href, base, options = {}) {
 			}
 		}
 	})
+	url.appliedHref = url.href;
 	return url;
 }
 
 xover.URL.prototype = Object.create(URL.prototype);
+URL.searchParams = URL.searchParams || Object.getOwnPropertyDescriptor(URL.prototype, 'searchParams');
+Object.defineProperty(xover.URL.prototype, 'searchParams', {
+	get: function () {
+		const params = URL.searchParams.get.call(this);
+		if (!Object.hasOwn(this, 'appliedHref')) this.appliedHref = this.href;
+		return params instanceof SearchParams && params.url === this ? params : new SearchParams(params, this);
+	},
+	configurable: true
+});
 for (let prop of ['method', 'headers', 'body', 'mode', 'credentials', 'cache', 'redirect', 'referrer', 'integrity', 'keepalive', 'signal']) {
 	Object.defineProperty(xover.URL.prototype, prop, {
 		get: function () {
@@ -5801,7 +5907,10 @@ Object.defineProperty(xover.URL.prototype, 'getOptions', {
 		}
 		let url = this;
 		let pending = (async function () {
-			let headers = new Headers(url.settings.headers);
+			// Contract discovery is a real request too. Resolve manifest expressions
+			// before sending it so protected endpoints receive the same credentials as
+			// the request that follows.
+			let headers = new Headers(xover.json.evaluate([...url.settings.headers]));
 			if (!headers.has('Accept')) headers.set('Accept', 'application/x-xover-contract+headers');
 			let method = settings.method || (headers.get('Accept').includes('application/x-xover-contract+headers') ? 'HEAD' : 'GET');
 			let response = await fetch(url, {
@@ -5935,8 +6044,43 @@ Object.defineProperty(xover.URL.prototype, 'clone', {
 			if (value !== undefined) inherited_settings[prop] = prop === 'headers' ? new Headers(value) : value;
 		}
 		xover.json.combine.call(clone.settings, inherited_settings, settings);
+		// Function-backed sources keep their callback on the URL.  A clone is used
+		// to create an immutable request snapshot, so it must retain that binding.
+		if (typeof this.fn === 'function') {
+			Object.defineProperty(clone, 'fn', {
+				value: this.fn,
+				writable: true,
+				configurable: true
+			});
+		}
 		return clone;
 	}
+});
+
+Object.defineProperties(xover.URL.prototype, {
+	dirty: {
+		get: function () {
+			return this.appliedHref !== undefined && this.href !== this.appliedHref;
+		},
+		configurable: true
+	},
+	notifyChange: {
+		value: function (detail = {}) {
+			let source = this.source;
+			let request = detail.request || source?.document?.request;
+			// Forward an independent URL event, not the enclosing searchParams event.
+			window.dispatchEvent(new xover.listener.Event('urlchange', {
+				...detail,
+				source,
+				url: this,
+				request,
+				dirty: this.dirty
+			}, this, null));
+			return this;
+		},
+		writable: true,
+		configurable: true
+	},
 });
 
 Object.defineProperty(URL.prototype, 'filename', {
@@ -6057,6 +6201,7 @@ Object.defineProperty(xover.URL.prototype, 'basepath', {
 });
 Object.defineProperty(URL.prototype, 'path', {
 	get: function () {
+		const escapeRegExp = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 		let pathname = this.pathname.replace(/[^/]+$/, "")
 		if (this.origin == window.location.origin) {
 			let base = (location.basepath || "").replace(/^\/|\/$/g, "")
@@ -6181,6 +6326,10 @@ xover.spaces["store-state"] = "http://panax.io/store/state"
 xover.spaces["searchParams"] = "http://panax.io/site/searchParams"
 xover.spaces["meta"] = "http://panax.io/site/meta"
 xover.spaces["state"] = "http://panax.io/state"
+// Textarea resize metadata belongs to the framework, including when its scope
+// is an XML attribute. Applications need not declare these prefixes themselves.
+xover.spaces["height"] = "http://panax.io/state/height"
+xover.spaces["width"] = "http://panax.io/state/width"
 xover.spaces["svg"] = "http://www.w3.org/2000/svg"
 xover.spaces["temp"] = "http://panax.io/temp"
 xover.spaces["transformiix"] = "http://www.mozilla.org/TransforMiix"
@@ -6791,11 +6940,76 @@ xover.format = function (value, mask, locale = navigator.language) {
 	return formatted;
 };
 
-xover.modernize = async function (targetWindow) {
+// Capture the framework URL while xo.js is executing, before an async load or iframe.
+const xoverScript = document.currentScript || [...document.scripts].reverse().find(script => /(^|\/)xo(?:\.min)?\.js(?:\?|$)/.test(script.src));
+const xoverScriptURL = xoverScript && xoverScript.src;
+const xoverScriptNonce = xoverScript && xoverScript.nonce;
+const modernizingWindows = new WeakMap();
+
+function supportsXSLT(targetWindow) {
 	try {
-		targetWindow = targetWindow || toString.call(this) == '[object Window]' ? this : window;
-		if (targetWindow.modernized) return;
+		const parser = new targetWindow.DOMParser();
+		const processor = new targetWindow.XSLTProcessor();
+		const xml = parser.parseFromString('<test/>', 'application/xml');
+		processor.importStylesheet(parser.parseFromString('<xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" version="1.0"><xsl:param name="value"/><xsl:template match="/"><ok value="{$value}"/></xsl:template></xsl:stylesheet>', 'application/xml'));
+		processor.setParameter(null, 'value', 'ready');
+		if (processor.transformToDocument(xml)?.documentElement?.getAttribute('value') === 'ready'
+			&& processor.transformToFragment(xml, targetWindow.document)?.querySelector('ok')?.getAttribute('value') === 'ready') return true;
+	} catch (_) { /* Missing, disabled or broken native XSLT. */ }
+	return false;
+}
+
+function ensureXSLT(targetWindow) {
+	// The bootstrap may already be running, for example in a public XML page.
+	if (targetWindow.xoverXsltReady) return targetWindow.xoverXsltReady.then(() => {
+		if (!supportsXSLT(targetWindow)) throw new Error('XOver: XSLT polyfill is not functional');
+	});
+	if (supportsXSLT(targetWindow)) return;
+	return new Promise((resolve, reject) => {
+		let script;
+		let settled = false;
+		const timer = setTimeout(() => finish(new Error('XOver: XSLT initialization timed out')), 35000);
+		function finish(error) {
+			if (settled) return;
+			settled = true;
+			clearTimeout(timer);
+			if (script) script.onload = script.onerror = null;
+			if (error) reject(error); else resolve();
+		}
+		try {
+			if (!xoverScriptURL) throw new Error('XOver: cannot locate xo.js to load the local XSLT polyfill');
+			const document = targetWindow.document;
+			script = document.createElementNS('http://www.w3.org/1999/xhtml', 'script');
+			script.src = new URL('polyfills/xslt.js', xoverScriptURL).href;
+			script.charset = 'utf-8';
+			script.setAttribute('data-autoload', 'false');
+			if (xoverScriptNonce) script.nonce = xoverScriptNonce;
+			script.onerror = () => finish(new Error(`XOver: unable to load XSLT bootstrap: ${script.src}`));
+			script.onload = () => {
+				if (!targetWindow.xoverXsltReady) return finish(new Error('XOver: XSLT bootstrap did not initialize'));
+				Promise.resolve(targetWindow.xoverXsltReady).then(() => {
+					if (!supportsXSLT(targetWindow)) throw new Error('XOver: XSLT polyfill is not functional');
+				}).then(() => finish(), finish);
+			};
+			(document.head || document.documentElement).appendChild(script);
+		} catch (error) { finish(error); }
+	});
+}
+
+xover.modernize = function (targetWindow) {
+	targetWindow = targetWindow || (toString.call(this) == '[object Window]' ? this : window);
+	if (!modernizingWindows.has(targetWindow)) {
+		modernizingWindows.set(targetWindow, modernizeWindow(targetWindow));
+	}
+	return modernizingWindows.get(targetWindow);
+};
+
+async function modernizeWindow(targetWindow) {
+	try {
+		if (targetWindow.modernized === true) return;
 		targetWindow.modernized = 'modernizing'
+		const xsltReady = ensureXSLT(targetWindow);
+		let xsltExtensionsReady;
 		with (targetWindow) {
 			Attr.value = Attr.value || Object.getOwnPropertyDescriptor(Attr.prototype, 'value');
 
@@ -6940,6 +7154,38 @@ xover.modernize = async function (targetWindow) {
 
 			xover.waitFor = async function (condition, timeout) {
 				let self = this;
+				// DOM waits are resumed by the shared observer, without polling.
+				if (condition && typeof condition.selector === 'string') {
+					return new Promise((resolve, reject) => {
+						const root = condition.root || window.document;
+						const signal = condition.signal;
+						let timer;
+						let settled = false;
+						const finish = (error, target) => {
+							if (settled) return;
+							settled = true;
+							xover.waitFor.suspended.delete(entry);
+							clearTimeout(timer);
+							signal?.removeEventListener('abort', abort);
+							error ? reject(error) : resolve(target);
+						};
+						const abort = () => finish(signal.reason || new DOMException('Aborted', 'AbortError'));
+						const entry = {
+							selector: condition.selector, root, context: self,
+							resume() {
+								try {
+									const target = root.querySelector(this.selector);
+									if (target) finish(null, target);
+								} catch (error) { finish(error); }
+							}
+						};
+						if (signal?.aborted) { abort(); return; }
+						xover.waitFor.suspended.add(entry);
+						signal?.addEventListener('abort', abort, { once: true });
+						if (timeout) timer = setTimeout(() => finish(new TimeoutError('')), timeout);
+						entry.resume();
+					});
+				}
 				return new Promise((resolve, reject) => {
 					const startTime = Date.now();
 
@@ -6967,6 +7213,11 @@ xover.modernize = async function (targetWindow) {
 					check();
 				});
 			}
+
+			xover.waitFor.suspended = new Set();
+			xover.waitFor.resumeDOM = function () {
+				for (const entry of [...xover.waitFor.suspended]) entry.resume();
+			};
 
 			xover.suspense = async function (fn, ...args) {
 				let self = this;
@@ -7713,7 +7964,12 @@ xover.modernize = async function (targetWindow) {
 					});
 				}
 
-				for (let prop of ['hash', 'href', 'resource', 'tags']) { //'hash', 'host', 'hostname', 'href', 'origin', 'parameters', 'password', 'pathname', 'port', 'protocol', 'resource', 'search', 'searchParams', 'username'
+				Object.defineProperty(Document.prototype, 'tags', {
+					get: function () {
+						return this.source && this.source.tags || (this.url || {}).tags;
+					}
+				});
+				for (let prop of ['hash', 'href', 'resource']) { //'hash', 'host', 'hostname', 'href', 'origin', 'parameters', 'password', 'pathname', 'port', 'protocol', 'resource', 'search', 'searchParams', 'username'
 					Object.defineProperty(Document.prototype, prop, {//leaving only the most important. host prop interferes with document's container
 						get: function () {
 							return (this.url || {})[prop];
@@ -7904,6 +8160,7 @@ xover.modernize = async function (targetWindow) {
 							self.connect()
 							return;
 						}
+						const callback = typeof observer == 'function' ? observer : null;
 						if (!((observer.constructor || {}).name == 'MutationObserver')) {
 							observer = new MutationObserver(observer)
 						}
@@ -7922,7 +8179,7 @@ xover.modernize = async function (targetWindow) {
 								xover.sources[source_id] = this;
 							}
 						}
-						const _observer = {}
+						const _observer = { observer }
 						if (!self.hasOwnProperty('observer')) {
 							Object.defineProperty(self, 'observer', {
 								get: function () {
@@ -7934,12 +8191,12 @@ xover.modernize = async function (targetWindow) {
 							Object.defineProperty(self.observer, 'disconnect', {
 								value: function (ms = 1) {
 									_observer.disconnected = true;
-									let mutations = mutation_observer.takeRecords()
-									mutation_observer.disconnect();
+									let mutations = observer.takeRecords()
+									observer.disconnect();
 									if (ms || mutations.length) {
 										xover.delay(ms || 1).then(async () => {
-											ms && mutation_observer.observe(self, config);
-											mutations.length && callback(mutations);
+											ms && observer.observe(self, config);
+											mutations.length && callback && callback(mutations, observer);
 										});
 									}
 								},
@@ -7950,7 +8207,7 @@ xover.modernize = async function (targetWindow) {
 							Object.defineProperty(self.observer, 'connect', {
 								value: function () {
 									delete _observer.disconnected;
-									mutation_observer.observe(self, config);
+										observer.observe(self, config);
 								},
 								writable: false, enumerable: false, configurable: false
 							});
@@ -9480,6 +9737,16 @@ xover.modernize = async function (targetWindow) {
 
 							let resolve_slot = scope => {
 								let slot = self.closest('[xo-slot]') || self.closest('[slot]') || self.closest('input[name],textarea[name],select[name]');
+                                // Empty slots on value editors explicitly disable value binding. XSLT also
+                                // generates empty slots on containers and action buttons; those still need
+                                // their XML context for scope.dispatch() and must not become unbound editors.
+                                if (slot && slot.getAttributeNode && slot.getAttributeNode('xo-slot')?.value === '') {
+                                    if (slot.matches('input,textarea,select,[contenteditable]')) {
+                                        this.scopeNode = this.ownerDocument.createComment('ack:no-slot');
+                                        return this.scopeNode;
+                                    }
+                                    slot = null;
+                                }
 								if (slot && context && context.contains && context.contains(slot)) {
 									slot = slot.ownerElement && slot || slot.getAttributeNode("xo-slot") || slot.attributes && slot.attributes["name"] || '';
 								} else {
@@ -9488,7 +9755,13 @@ xover.modernize = async function (targetWindow) {
 								if (!slot && this.nodeType === Node.TEXT_NODE) slot = 'text()';
 
 								if (scope && slot) {
-									slot = slot.value || slot;
+									// An explicitly empty slot leaves native controls unbound.
+									// Do not fall back to the Attr object when its value is empty.
+									slot = typeof slot === 'string' ? slot : slot.value;
+									if (typeof slot !== 'string' || !slot) {
+										this.scopeNode = this.ownerDocument.createComment('ack:no-slot');
+										return this.scopeNode;
+									}
 									let apply_slot = scope => {
 										scope = scope && scope.document || scope;
 										if (!scope || !scope.nodeType) return null;
@@ -9696,6 +9969,8 @@ xover.modernize = async function (targetWindow) {
 						let scope_store = this.closest(`[xo-store],[xo-source],[xo-stylesheet]`) || document.createElement("p");
 						let store_attr = scope_store.getAttributeNode && (scope_store.getAttributeNode("xo-store") || scope_store.hasAttribute("xo-stylesheet") && scope_store.getAttributeNode("xo-source")) || null;
 						if (store_attr) {
+							// These aliases follow navigation; a cached invocation must not freeze them.
+							if (["seed", "active"].includes(store_attr.value)) return xover.stores[store_attr.value];
 							if (Object.prototype.hasOwnProperty.call(store_attr, "store")) return store_attr.store;
 							if (Object.prototype.hasOwnProperty.call(store_attr, "source")) {
 								const source = store_attr.source;
@@ -10975,6 +11250,7 @@ xover.modernize = async function (targetWindow) {
 				//	}
 				//}
 
+				const extendXSLTProcessor = function () {
 				XSLTProcessor.importStylesheet = XSLTProcessor.importStylesheet || XSLTProcessor.prototype.importStylesheet;
 				XSLTProcessor.prototype.importStylesheet = function (style) {
 					if (!this.stylesheet) {//!Object.hasOwnProperty(this, "params")) {
@@ -11062,6 +11338,9 @@ xover.modernize = async function (targetWindow) {
 					const resultXml = await resultP;
 					return xover.xml.createDocument(resultXml);
 				}
+
+				};
+				xsltExtensionsReady = xsltReady ? xsltReady.then(extendXSLTProcessor) : extendXSLTProcessor();
 
 				ProcessingInstruction.prototype.replaceBy = function (new_element) {
 					if (new_element !== this) {
@@ -11730,11 +12009,13 @@ xover.modernize = async function (targetWindow) {
 												}
 											}
 										};
-										for (let param of xsl.selectNodes(`//xsl:stylesheet/xsl:param[starts-with(@name,'searchParams:')]`)) {
+										const searchParamNodes = xsl.selectNodes(`//xsl:stylesheet/xsl:param[starts-with(@name,'searchParams:')]`);
+										const searchParams = searchParamNodes.length && SearchParams.forDocument(this.ownerDocument || this);
+										for (let param of searchParamNodes) {
 											try {
 												let [prefix, param_name] = param.getAttribute("name").split(/:/);
-												let param_value = xover.site[prefix].get(param_name);
-												if (!xover.site[prefix].has(param_name)) {
+												let param_value = searchParams.get(param_name);
+												if (!searchParams.has(param_name)) {
 													if (param_value == undefined && /^\$\{([\S\s]+)\}$/.test(param.value)) {
 														param_value = eval(`\`${param.value}\``)
 													}
@@ -11987,6 +12268,7 @@ xover.modernize = async function (targetWindow) {
 
 				let section_renderer_handler = async function () {
 					await xover.ready;
+					let render_store;
 					xover.manager.render.set(this, xover.manager.render.get(this) || xover.delay(1).then(async () => {
 						const target = this; //TODO: Revisar si esta lógica va aquí o en el render/combine
 						// Mutations can discover a child section while its enclosing section is
@@ -12005,7 +12287,8 @@ xover.modernize = async function (targetWindow) {
 						//if (!this.ownerDocument.contains(this)) return;
 						if (!(this.hasAttribute("xo-stylesheet") || this.hasAttribute("xo-source"))) return true;
 						let source_attr = this.getAttributeNode("xo-stylesheet") || this.getAttributeNode("xo-source");
-						let store = await this.store || this.ownerDocument.createComment("ack:no-scope");
+						render_store = await this.store;
+						let store = render_store || this.ownerDocument.createComment("ack:no-scope");
 						let source = source_attr && xover.sources[source_attr.value] || store;
 						store && await store.ready;
 						source && await source.ready;
@@ -12091,6 +12374,10 @@ xover.modernize = async function (targetWindow) {
 						return Promise.reject(e)
 					}).finally(async () => {
 						xover.manager.render.delete(this);
+						// A navigation may have requested this section while its previous render was still running.
+						if (render_store && this.isConnected && this.matches('[xo-source="active"],[xo-store="active"]') && this.store !== render_store) {
+							void this.render();
+						}
 					}));
 					return xover.manager.render.get(this);
 				}
@@ -12263,7 +12550,9 @@ xover.modernize = async function (targetWindow) {
 								}
 							}
 							let source = this.source;
-							let stylesheets = target instanceof Array && target || target && [target] || [...this.stylesheets];
+							let stylesheets = context.document || context.href
+								? [{ ...context, target: context.target }]
+								: target instanceof Array && target || target && [target] || [...this.stylesheets];
 							stylesheets.filter(item => instanceOf.call(item, ProcessingInstruction)).map(stylesheet => stylesheet.data).map(data => {
 								let json = xover.json.fromAttributes(data);
 								if (instanceOf.call(target, HTMLElement)) {
@@ -12294,10 +12583,11 @@ xover.modernize = async function (targetWindow) {
 							const render_scope = scope.nodeType === Node.DOCUMENT_NODE ? scope.documentElement : scope;
 							let data = instanceOf.call(this, xover.Store, xover.Source) ? this.document.cloneNode(true) : this.nodeType === Node.DOCUMENT_NODE ? this.cloneNode(true) : this;
 							stylesheets = stylesheets.length && stylesheets || this.stylesheets;
+							if (!stylesheets.length) stylesheets = [{}];
 							//let self_stylesheets = this.stylesheets.map(stylesheet => Object.fromEntries(Object.entries(xover.json.fromAttributes(stylesheet.data)))).filter(stylesheet => stylesheet.target == 'self');
 							//stylesheets = self_stylesheets.concat(stylesheets);
 							stylesheets.forEach(stylesheet => {
-								const document = stylesheet instanceof XMLDocument && stylesheet || stylesheet instanceof ProcessingInstruction && stylesheet.document || stylesheet.href && xover.sources[stylesheet.href] || stylesheet.document;
+								const document = stylesheet instanceof XMLDocument && stylesheet || stylesheet.document || stylesheet instanceof ProcessingInstruction && stylesheet.document || stylesheet.href && xover.sources[stylesheet.href];
 								if (!stylesheet.store) {
 									Object.defineProperty(stylesheet, 'store', { value: self.store || self, configurable: false, enumerable: false, writable: false });
 								}
@@ -12312,11 +12602,13 @@ xover.modernize = async function (targetWindow) {
 								//    xsl.href = xsl.href || ""
 								//}
 								let store = stylesheet.store instanceof xover.Store && stylesheet.store || typeof (stylesheet.store) == 'string' && xover.stores[stylesheet.store] || stylesheet.store || xover.stores.active.document == self && xover.stores.active || null;
-								let configured_target = stylesheet.target;
+								let configured_target = stylesheet.target || source && (source.settings.target || (xover.manifest.getSettings(source, 'target') || [])[0]);
 								let stylesheet_target = stylesheet && stylesheet.nodeType === Node.ELEMENT_NODE ? stylesheet
 									: configured_target && configured_target.nodeType === Node.ELEMENT_NODE ? configured_target
 										: typeof (configured_target) === 'string' && configured_target || 'body';
 								let target = stylesheet_target && stylesheet_target.nodeType === Node.ELEMENT_NODE ? stylesheet_target : null;
+								const isCurrentStore = () => !(stylesheet.activeView || stylesheet.activeSection) || xover.stores.active === store;
+								if (!isCurrentStore()) continue;
 
 								if ((xsl || {}).nodeType === Node.DOCUMENT_NODE) { //TODO: Is there any chance that xsl is not a document?
 									await xsl.ready;
@@ -12346,12 +12638,23 @@ xover.modernize = async function (targetWindow) {
 									let selector = stylesheet_target.replace(/@(#[-\w]+)/g, (match, dependency) => get_dependency_selector(dependency));
 
 									target = document.querySelector(selector);
-									for (let dependency of dependencies) {
-										if (target) break;
-										let dependency_store = xover.stores[dependency];
-										if (!dependency_store || dependency_store === store || document.querySelector(get_dependency_selector(dependency))) continue;
-										await dependency_store.render();
-										target = document.querySelector(selector);
+									if (!target && (dependencies.length || configured_target)) {
+										const controller = new AbortController();
+										const waiting = xover.waitFor.call(self, { selector, root: document, signal: controller.signal });
+										try {
+											// Register the wait before a dependency can insert its target.
+											const renders = dependencies.filter(dependency => !document.querySelector(get_dependency_selector(dependency))).map(async dependency => {
+												const dependency_store = xover.stores[dependency];
+												// A source can name its own invocation inside the parent target.
+												if (dependency_store.document === self) return;
+												return dependency_store.render();
+											});
+											// The target may exist while the shell's own sections are still loading.
+											target = await Promise.race([waiting, Promise.all(renders).then(() => waiting)]);
+										} catch (error) {
+											controller.abort(error);
+											throw error;
+										}
 									}
 								}
 
@@ -12423,7 +12726,7 @@ xover.modernize = async function (targetWindow) {
 								////        setTimeout(async () => {
 								xover.init.customComponents(xsl)
 								if (xsl) {
-									action = xsl.action;
+									action = xsl.action || action;
 									dom = await data.transform(xsl, { target });
 								} else if (instanceOf.call(data.firstElementChild, HTMLElement, SVGElement)) {
 									action = "replace"
@@ -12433,10 +12736,14 @@ xover.modernize = async function (targetWindow) {
 								if (!target.checkVisibility()) {
 									console.warn("Target is not visible");
 								}
-								if (!(dom && dom.nodeType)) continue;
+								if (!(dom && dom.nodeType) || !isCurrentStore()) continue;
 								dom.selectNodes(`//@*[name()="xo:id"]`).remove(); // provisionally removes xo:id attributes
 								dom.selectNodes(`//html:script/@*[name()='xo:id']|//html:style/@*[name()='xo:id']|//html:meta/@*[name()='xo:id']|//html:link/@*[name()='xo:id']`).remove();
-								dom.selectNodes('//@xo-slot[.="" or .="xo:id"]').forEach(el => el.parentNode && el.parentNode.removeAttributeNode(el));
+								dom.selectNodes('//@xo-slot[.="" or .="xo:id"]').forEach(el => {
+                                    // Preserve the explicit opt-out on native form controls.
+                                    if (el.value === '' && ['input', 'select', 'textarea', 'button', 'progress'].includes(el.ownerElement?.localName)) return;
+                                    el.parentNode && el.parentNode.removeAttributeNode(el);
+                                });
 								if (target.shadowRoot) {
 									let adopted_stylesheet = target.adoptedStyleSheets;
 									if (!adopted_stylesheet || !adopted_stylesheet.cssRules.length) {
@@ -12488,6 +12795,9 @@ xover.modernize = async function (targetWindow) {
 									//    stylesheet_href && el.setAttributeNode(el.getAttributeNode("xo-stylesheet") || el.createAttributeNS(null, "xo-stylesheet", stylesheet_href));
 									//}
 								}
+								if (!isCurrentStore()) continue;
+								const mount = stylesheet.activeView && configured_target && action !== 'append' ? target : null;
+								let previous_views = [];
 								if (documentElement.nodeType === Node.ELEMENT_NODE) {
 									const legacy_render = documentElement.hasAttribute("xo-stylesheet") || target.hasAttribute && target.hasAttribute("xo-stylesheet");
 
@@ -12539,13 +12849,24 @@ xover.modernize = async function (targetWindow) {
 											return render_document(get_attr_source(storeAttr)) === render_document(scope)
 												&& render_document(get_attr_source(sourceAttr)) === render_document(xsl)
 										})
+										if (mount) {
+											// Views use the same outlet across routes. Leave its other children alone.
+											previous_views = [...mount.children].filter(el => active_store_views.has(el) && active_store_views.get(el) !== store);
+										}
+										const mounted_view = matches[0] || previous_views.shift();
 										let render_attrs = {};
-										if (!matches.length) {
+										if (!mounted_view) {
 											if (xo_source) render_attrs[xo_source.name] = xo_source;
 											if (xo_store && xo_store !== xo_scope) render_attrs[xo_store.name] = xo_store;
 											if (xo_scope) render_attrs[xo_scope.name] = xo_scope;
 										}
-										target = matches[0] || target.appendChild(document.createElement("slot", render_attrs));
+										target = mounted_view || target.appendChild(document.createElement("slot", render_attrs));
+										if (!mounted_view) {
+											// The placeholder represents data already being rendered. Resolving
+											// its scope from the URL can create another, empty source document.
+											const placeholder_scope = target.getAttributeNode("xo-scope") || target.getAttributeNode(store_name) || target;
+											Object.defineProperty(placeholder_scope, 'scope', { configurable: true, enumerable: false, writable: true, value: render_scope });
+										}
 										if (id) {
 											documentElement.id = id;
 											target.id = id;
@@ -12614,7 +12935,19 @@ xover.modernize = async function (targetWindow) {
 									}
 								}
 								let old = target.cloneNode(true);
-								target = await xover.dom.combine.call(this, target, dom);
+								if (!isCurrentStore()) continue;
+								if (mount && target.parentElement === mount && !active_store_views.has(target)) {
+									active_store_views.set(target, store);
+								}
+								target = await xover.dom.combine.call(this, target, dom, isCurrentStore);
+								if (mount && target.parentElement === mount) {
+									if (isCurrentStore() || !active_store_views.has(target)) active_store_views.set(target, store);
+									if (isCurrentStore()) {
+										for (const view of [...mount.children]) {
+											if (active_store_views.has(view) && active_store_views.get(view) !== store) view.remove();
+										}
+									}
+								}
 								//Object.defineProperty(target, 'scope', { value: this, writable: true, configurable: true, enumerable: true });
 								//target.contextNode = scope;
 
@@ -12774,9 +13107,11 @@ xover.modernize = async function (targetWindow) {
 				}
 			}
 
+			if (xsltExtensionsReady) await xsltExtensionsReady;
 			targetWindow.modernized = true;
 		}
 	} catch (e) {
+		targetWindow.modernized = false;
 		throw (e)
 	} finally {
 		if (targetWindow !== top.window) {
@@ -13205,6 +13540,7 @@ xover.Response = function (response, request) {
 		}
 	});
 	let body = undefined;
+	let processingBody;
 	Object.defineProperty(self, 'processBody', {
 		value: async function () {
 			const contentLength = response.headers.get('content-length');
@@ -13267,7 +13603,7 @@ xover.Response = function (response, request) {
 			}
 			let cache_control = response.headers.get("Cache-Control") || request.headers.get("Cache-Control");
 			expiry = (new URLSearchParams(cache_control || {}).get("max-age") || 0) * 1000;
-			if (expiry && !["no-store"].includes(cache_control)) {
+			if (expiry && request.cache !== 'no-store' && !["no-store"].includes(cache_control)) {
 				xover.storehouse.write('sources', request.url.pathname, response_content, content_type);
 			}
 
@@ -13491,9 +13827,9 @@ xover.Response = function (response, request) {
 	});
 	Object.defineProperty(response, 'body', {
 		get: function () {
-			return body === undefined ? self.processBody() : body;
+			return body === undefined ? processingBody ||= self.processBody() : body;
 		}
-		});
+	});
 	Object.setPrototypeOf(response, this);
 	return response;
 }
@@ -13774,7 +14110,35 @@ xover.Request = function (request, ...args) {
 		source = `function://${typeof request === 'string' ? request.replace(/^#/, '') : xover.cryptography.generateUUID()}`;
 		fn = /*async */function (...args) {
 			const requests = [];
+			const requestBody = this && this.body;
+			const searchParams = xover.requests?.get(this)?.url?.searchParams || url.searchParams;
 			for (let [key, params] of sources) {
+				if (/\bserver:[^\s]+/.test(key)) {
+					const routeMatch = key.match(/^(?:(GET|HEAD|POST|PUT|DELETE|PATCH|OPTIONS|TRACE)\s+)?(.+)$/i);
+					const target = routeMatch && routeMatch[2];
+					const targetKey = target.slice('server:'.length);
+					const query = new URLSearchParams();
+					const routeHeaders = new Headers();
+					for (const [parameter, value] of Object.entries(params || {})) {
+						if (parameter.startsWith('^')) routeHeaders.set(parameter.slice(1), value);
+						else query.set(parameter, value);
+					}
+					// The current source parameters override the manifest defaults.
+					for (const [parameter, value] of searchParams) query.set(parameter, value);
+					const delegatedArgs = [query, ...(requestBody ? [requestBody] : []), ...args];
+					const method = routeMatch[1];
+					if (method || [...routeHeaders].length) {
+						delegatedArgs.push({ ...(method ? { method: method.toUpperCase() } : {}), headers: routeHeaders });
+					}
+					const targetEndpoint = xover.manifest.server[targetKey];
+					if (typeof targetEndpoint !== 'string') {
+						throw new Error(`Endpoint "${targetKey}" must resolve to a URL`);
+					}
+					const delegatedRequest = xover.Request.call(this, targetEndpoint, ...delegatedArgs);
+					delegatedRequest.tags.add(`#server:${targetKey}`);
+					requests.push(delegatedRequest.fetch.call(this));
+					continue;
+				}
 				// Use the execution context, not the temporary `this` allocated by new.
 				let request = xover.Request.call(this, key);
 				request.parameters = params instanceof Array ? params : [params];
@@ -13836,6 +14200,12 @@ xover.Request = function (request, ...args) {
 		writable: true,
 		configurable: true
 	});
+	if (!Object.hasOwn(url, 'source')) {
+		Object.defineProperty(url, 'source', {
+			get: () => request.source,
+			configurable: true
+		});
+	}
 	Object.setPrototypeOf(request, xover.Request.prototype);
 	Object.defineProperty(request, 'fn', {
 		value: fn,
@@ -13886,6 +14256,7 @@ xover.Request = function (request, ...args) {
 			try {
 				if (request.fetching) return request.fetching;
 				request.target = target;
+				if (!request.source && target instanceof Node) request.source = target.source;
 				if (target && !(target instanceof xover.Request)) {
 					xover.requests.set(target, request);
 					request.url.requests.set(target, request);
@@ -13902,7 +14273,7 @@ xover.Request = function (request, ...args) {
 					reject_fetching = reject;
 				});
 				request.state = "pending";
-				let cloned_request;
+				let cloned_request, appliedHref;
 				// Function-backed requests never materialize a native Request.  The
 				// effective headers still belong to the accumulated xover request.
 				const getRequestHeaders = () => cloned_request?.headers
@@ -13910,6 +14281,7 @@ xover.Request = function (request, ...args) {
 					|| new Headers(request.settings?.headers || {});
 				let run_attempt = () => Promise.resolve().then(async () => {
 					const url = request.url;
+					appliedHref = undefined;
 					if (target instanceof Comment && target.parentNode instanceof Document) {
 						const previous_target = target;
 						target = target.parentNode;
@@ -13924,13 +14296,39 @@ xover.Request = function (request, ...args) {
 						if (source_url && source_url !== request.url) source_url.requests.set(target, request);
 					}
 					let parameters = request.parameters//xover.json.evaluate.call(request.target, request.parameters);
-					if (typeof request.fn === 'function') {
+					if (typeof request.fn === 'function') {/*TODO: Revisar este cambio de la IA*/
+						// Restore the saved logical store before invoking its delegated requests.
+						const lookupHref = url.href;
+						const cache = request.settings.cache || request.cache;
+						const stored = !xover.session.disableCache && !['no-store', 'reload'].includes(cache)
+							&& await (await xover.storehouse.sources).get(request);
+						const expiry = (new URLSearchParams(request.headers.get('cache-control') || {}).get('max-age') || 0) * 1000;
+						if (stored && (!expiry || Date.now() - stored.lastModified < expiry)) {
+							appliedHref = lookupHref;
+							const response = new xover.Response(new Response(stored, { headers: { 'Cache-Control': 'no-store' } }), request);
+							request.response = response;
+							const result = await response.body;
+							const fetched = new xover.listener.Event('fetch', { body: response.body, document: response.document, json: response.json, result, url, response, request, target }, response);
+							window.dispatchEvent(fetched);
+							if (fetched.detail.returnValue instanceof Error) throw fetched.detail.returnValue;
+							return fetched.detail.returnValue || result;
+						}
+						appliedHref = url.href;
 						return request.fn.apply(target, instanceOf.call(parameters, Array) ? parameters : [parameters]);
 					}
 					if (url.protocol === 'function:') {
 						return Promise.reject(new TypeError(`No function is associated with ${url}`));
 					}
 					const settings = request.settings;
+					let source = request.source || target && target.source;
+					let contract = request.contract || source?.contract || null;
+					// A contract-enabled endpoint must be inspected before its first data
+					// request. URL.getContract caches the result per URL, while Source keeps
+					// the resolved contract available to its related requests.
+					if (settings.contract === true && !contract) {
+						contract = await url.getContract();
+						source?.setContract?.(contract);
+					}
 
 					//if (instanceOf.call(self, xover.Request)) {
 					//	debugger
@@ -13992,15 +14390,18 @@ xover.Request = function (request, ...args) {
 					} else if (args.length && args[0]) {
 						request.body.push(args[0]);
 					}
-					let source = request.source || target && target.source;
-					let contract = request.contract || source?.contract || null;
 					request.contract = contract;
 
 					before_event = new xover.listener.Event('beforeFetch', { document: instanceOf.call(target, Document) ? target : null, target, tags: request.tags, parameters: request.parameters, settings: url.settings, searchParams: url.searchParams, href: url.href, localpath: url.localpath, pathname: url.pathname, resource: url.resource, hash: url.hash, url, args }, request);
 					window.dispatchEvent(before_event);
 					await before_event.detail.returnValue;
 					if (before_event.cancelBubble || before_event.defaultPrevented) return;
+					/*TODO: Revisar este cambio de la IA*/
+					const hash = url.hash;
 					cloned_request = await request.clone(xover.json.evaluate);
+					const sentURL = xover.URL(cloned_request.url);
+					sentURL.hash = hash;
+					appliedHref = sentURL.href;
 					if (contract?.type) cloned_request.headers.set('X-Contract-Type', contract.type);
 					if (contract?.routine) cloned_request.headers.set('X-Contract-Routine', contract.routine);
 					if (contract?.id) cloned_request.headers.set('X-Contract-Id', contract.id);
@@ -14009,7 +14410,7 @@ xover.Request = function (request, ...args) {
 					let expiry = (new URLSearchParams(cloned_request.headers.get("cache-control") || {}).get("max-age") || 0) * 1000
 					//if (expiry) {
 					let storehouse = await xover.storehouse.sources;
-					stored_document = !xover.session.disableCache && await storehouse.get(request);
+					stored_document = !xover.session.disableCache && !['no-store', 'reload'].includes(cloned_request.cache) && await storehouse.get(request);
 					if (stored_document && (!expiry || !stored_document.lastModifiedDate || (Date.now() - stored_document.lastModifiedDate) < expiry)) {
 						original_response = new Response(stored_document, { headers: { "Cache-Control": "no-store" } })
 						Object.defineProperties(original_response, {
@@ -14025,7 +14426,7 @@ xover.Request = function (request, ...args) {
 					}
 
 					const controller = new AbortController();
-					if (request.protocol === 'local:'/* && request.hash*/) {
+					if (!original_response && request.protocol === 'local:'/* && request.hash*/) {
 						return new xover.Response(xover.sources.defaults[request.hash] || new Comment("ack:no-content"), request);
 					} else if (!original_response) {
 						request.controller = controller;
@@ -14279,6 +14680,9 @@ xover.Request = function (request, ...args) {
 						if (request.attempting) return request.fetching;
 						request.state = "fetching";
 						request.attempting = run_attempt().then(result => {
+							if (appliedHref !== undefined) {
+								request.url.appliedHref = appliedHref;
+							}
 							request.state = "resolved";
 							resolve_fetching(result);
 						}).catch(async failure => {
@@ -14487,9 +14891,21 @@ Object.defineProperty(xover.Request.prototype, 'trackers', {
 	}
 })
 Object.defineProperty(xover.Request.prototype, 'abort', {
-	get: function () {
-		return this.controller ? this.controller.abort.bind(this.controller) : undefined;
-	}
+	value: function (reason) {
+		if (this.controller) {
+			this.controller.abort(reason);
+			return true;
+		}
+		// A function-backed request delegates the actual HTTP work to another
+		// request for the same target.  Its own request has no controller.
+		let active_request = this.target && xover.requests.get(this.target);
+		if (active_request && active_request !== this && typeof active_request.abort === 'function') {
+			return active_request.abort(reason);
+		}
+		return false;
+	},
+	writable: true,
+	configurable: true
 })
 
 Object.defineProperty(xover.Request.prototype, 'remove', {
@@ -14571,6 +14987,17 @@ Object.defineProperty(xover.Request.prototype, 'toString', {
 		return this.url.toString();
 	}
 })
+Object.defineProperty(xover.Request.prototype, 'applyManifestHeaders', {
+	value: function () {
+		// Keep manifest expressions unevaluated so each clone resolves them
+		// against the current session, including after a subsequent login.
+		let settings = xover.manifest.getSettings(this).filter(([key]) => key === 'headers');
+		xover.json.combine.call(this.settings, settings);
+		return this.headers;
+	},
+	writable: true,
+	configurable: true
+});
 Object.defineProperty(xover.Request.prototype, 'clone', {
 	value: async function (parser) {
 		let { method, headers, body, mode, credentials, cache, redirect, referrer, integrity, keepalive, signal } = this;
@@ -14936,6 +15363,7 @@ xover.xml.isValid = function (input) {
 xover.xml.tryParse = function (input) {
 	try {
 		let output = xover.xml.createDocument(input, { silent: true });
+		if (output === false) return false;
 		return (output.getElementsByTagName('parsererror') || []).length && input || output;
 	} catch (e) {
 		return false;
@@ -15304,16 +15732,16 @@ xover.xml.staticMerge = function (node1, node2, sectionPlan) {
 		return xover.references.originSignature.call(node);
 	}
 	function addTransplant(current, change) {
-		// An unrendered invocation inherits its parent's scope. Compare its source
-		// and store with the live section, not that inherited scope with the child's
-		// resolved data node. Two rendered sections still compare their node identity.
-		const invocation_source = current && current.getAttribute('xo-source') || '';
+		const renderScope = node => {
+			const attr = node && (node.getAttributeNode('xo-store') || node.getAttributeNode('xo-source'));
+			const source = attr && attr.source;
+			return source && (source.document || source) || node && node.scope;
+		};
+		// An unrendered section has not selected its local xo-scope yet. Compare the
+		// resolved render-input references, never the source/store attribute text.
 		const isInvocation = isSection(current) && !current.hasAttribute('xo-scope')
 			&& !current.hasAttribute('xo-origin-stamp')
-			// A shell can invoke a named fragment as xo-source="#menu".  Its
-			// rendered section identifies the same source through xo-store="#menu".
-			// Only fragment references use this bridge; aliases remain independent.
-			&& invocation_source.startsWith('#') && invocation_source === change.getAttribute('xo-store');
+			&& !xover.references.scopeChanged({ scope: renderScope(change) }, { scope: renderScope(current) });
 		if (!isInvocation && xover.references.scopeChanged(change, current)) return;
 		if (sectionPlan.transplants.some(pair => pair.current === current || pair.change === change)) return;
 		sectionPlan.transplants.push({
@@ -15541,7 +15969,7 @@ xover.xml.combine = function (target, new_node) {
 	}
 	if (!instanceOf.call(new_node, HTMLTemplateElement) && xover.references.scopeChanged(target, new_node)) {
 		xover.xml.getMetaNodes.call(target).forEach(node => node.remove());
-		target.replaceWith(...xover.xml.getMetaNodes.call(new_node), new_node);
+	target.replaceWith(...xover.xml.getMetaNodes.call(new_node), new_node);
 		return new_node;
 	}
 	//if (target.nodeType === Node.ELEMENT_NODE && new_node.nodeType === Node.ELEMENT_NODE && !target.staticAttributes && target.hasAttributes() && (
@@ -15844,7 +16272,7 @@ xover.dom.applyScripts = async function (scripts = []) {
 					(targetDocument.head || targetDocument.documentElement || targetDocument).appendChild(new_element);
 				}
 			} else if (!attribute && script.textContent) {
-				script.textContent = xover.string.htmlDecode(script.textContent); //Raw-text elements must bypass innerHTML to avoid serializing entities again
+				script.textContent = xover.string.htmlDecode(script.textContent);
 				if (script.selectSingleNode(`self::html:style`)) {
 					const target = instanceOf.call(this, DocumentFragment) && this || instanceOf.call(this, Document) && targetDocument.querySelector("head,body") || targetDocument.firstElementChild || targetDocument;
 					if (![...target.querySelectorAll(script.localName)].find(node => node.isEqualNode(script))) {
@@ -15888,7 +16316,7 @@ xover.dom.applyScripts = async function (scripts = []) {
 	return Promise.resolve(scripts)
 }
 
-xover.dom.combine = async function (target, new_node) { //TODO: revisar flujo de trasplantes
+xover.dom.combine = async function (target, new_node, isCurrent = () => true) { //TODO: revisar flujo de trasplantes
 	xover.dom.combineGenerations = xover.dom.combineGenerations || new WeakMap();
 	const combine_target = target;
 	const combine_generation = (xover.dom.combineGenerations.get(combine_target) || 0) + 1;
@@ -15896,7 +16324,7 @@ xover.dom.combine = async function (target, new_node) { //TODO: revisar flujo de
 	// A parent combine can move a managed descendant, but it must not invalidate
 	// that descendant's independent render. Only a newer combine for this exact
 	// target supersedes the current operation.
-	const isCurrentCombine = () => xover.dom.combineGenerations.get(combine_target) === combine_generation;
+	const isCurrentCombine = () => isCurrent() && xover.dom.combineGenerations.get(combine_target) === combine_generation;
 	let document = target.ownerDocument || window.document;
 	let source_element = new_node && (
 		new_node.documentElement
@@ -16285,7 +16713,7 @@ xover.dom.combine = async function (target, new_node) { //TODO: revisar flujo de
 	//    document.head.appendChild(script);
 	//}
 
-	let unbound_elements = target.querySelectorAll('[xo-source=""],[xo-store=""],[xo-scope=""],[xo-slot=""]');
+	let unbound_elements = target.querySelectorAll('[xo-source=""],[xo-store=""],[xo-scope=""]');
 	if (unbound_elements.length) {
 		console.warn(`There ${unbound_elements.length > 1 ? 'are' : 'is'} ${unbound_elements.length} disconnected element${unbound_elements.length > 1 ? 's' : ''}`, unbound_elements)
 	}
@@ -16367,7 +16795,7 @@ xover.listener.on(['append::iframe[xo-source],iframe[xo-stylesheet]', 'init::ifr
 	try {
 		const contentWindow = iframe.contentWindow;
 		contentWindow.xover = (xover || parent.xover);
-		xover.modernize.call(contentWindow);
+		xover.modernize.call(contentWindow).catch(error => console.error('XOver iframe modernization failed', error));
 		contentWindow.addEventListener('message', function (event) {
 			if (event.origin === location.origin && event.data.type === 'applyStyles') {
 				const document = this.document;
@@ -16699,6 +17127,8 @@ xover.Store = function (xml, ...args) {
 	let _this_arguments = args;
 	if (!(xml instanceof Document)) return Promise.reject(`A Store should be created with a document`);
 	let __document = xml;
+	// Observe store documents before seeding or fetching can mutate them.
+	__document.observe();
 	if (__document.source instanceof xover.Source && !__document.source.hasOwnProperty("save")) {
 		Object.defineProperty(__document.source, 'save', {
 			value: async function () {
@@ -16741,17 +17171,10 @@ xover.Store = function (xml, ...args) {
 	if (!this.hasOwnProperty('save')) {
 		Object.defineProperty(this, 'save', {
 			value: async function (key) {
-				//let source = __document.source;
-				//if (source) {
-				//    xover.session.setKey(store.tag, { source: source.tag });
-				//    source.save();
-				//} else {
-				let tag = key || store.url.hash || store.url.href;
-				if (tag !== _tag) {
-					xover.stores[tag] = __document;
-				}
-				await xover.storehouse.write('sources', tag, __document);
-				//}
+				const tag = key === undefined ? store.tag : key;
+				if (typeof tag !== 'string' || !tag.trim()) throw new TypeError('Store.save requires a non-empty store tag');
+				if (tag !== store.tag) xover.stores[tag] = store;
+				return await xover.storehouse.write('sources', tag, __document);
 			},
 			writable: false, enumerable: false, configurable: false
 		})
@@ -17469,6 +17892,7 @@ xover.Store = function (xml, ...args) {
 			//}));
 			//await render_manager.get(__document);
 			await __document.ready;
+			await __document.observe();
 			await this.initialize();
 			return __document
 		}
@@ -17482,16 +17906,15 @@ xover.Store = function (xml, ...args) {
 			target = context.target;
 			let request = context.request;
 
+			const active_view = !target && xover.stores.active === self;
+			const active_section = target?.matches?.('[xo-source="active"],[xo-store="active"]');
 			let render_key = target || self;
 			render_manager.set(render_key, render_manager.get(render_key) || xover.delay(1).then(async () => {
-				//if (xover.stores.seed === self && !xover.site.sections[tag].length) {
-				//    progress = xover.sources['loading.xslt'].render({ action: "append" });
-				//}
-				let active_store = xover.stores.active
 				if (!__document.firstChild) {
 					await self.ready;
 				}
-				if (active_store instanceof xover.Store && active_store === self) {
+				if ((active_view || active_section) && xover.stores.active !== self) return [];
+				if (xover.stores.active === self) {
 					xover.site.hash = self.hash// + self.url.search; // TODO: make sure search part is present in hash
 				}
 				let document = __document//.cloneNode(true);
@@ -17504,7 +17927,10 @@ xover.Store = function (xml, ...args) {
 				source_document && await source_document.ready;
 				//if (source_document === __document) return;
 				//TODO: considerar que el source_documento puede no terminar de resolverse por autenticación o no se encuentra y puede devolver un comment 404 (no haces nada o haces Promise.reject) o (401 por lo que habría que esperar que se termine de resolver). ESto se aplica aquí o en el render del xml para unificar lógica.
-				let stylesheets = target && source_document !== document && [{ ...context, target, href: source, store: self }] || xover.manifest.getSettings(this, 'stylesheets');
+				const invocation_stylesheet = context.document || context.href || source && source.name === "xo-stylesheet";
+				let stylesheets = target && invocation_stylesheet
+					? [{ ...context, target, href: context.href || source && source.value, document: context.document || source_document && (source_document.document || source_document), store: self }]
+					: xover.manifest.getSettings(this, 'stylesheets');
 				stylesheets = stylesheets.length ? stylesheets : this.stylesheets.map(stylesheet => stylesheet.data).map(data => xover.json.fromAttributes(data)).filter(stylesheet => stylesheet.href);
 				stylesheets = stylesheets.length ? stylesheets : document.stylesheets.map(stylesheet => stylesheet.data).map(data => xover.json.fromAttributes(data)).filter(stylesheet => stylesheet.href);
 				// A stylesheet without an explicit target renders where this store was
@@ -17517,6 +17943,7 @@ xover.Store = function (xml, ...args) {
 					stylesheets = [{ target: target || (xover.manifest.getSettings(this, 'target') || [])[0], store: self }];
 					//return xover.site.sections.filter(section => section.store === self).map(section => section.render());
 				}
+				if (active_view || active_section) stylesheets = stylesheets.map(stylesheet => ({ ...stylesheet, activeView: active_view, activeSection: active_section }));
 				let renders = await XMLDocument.prototype.render.call(self, stylesheets);
 				renders = [renders].flat(Infinity);
 				renders = await Promise.all(renders);
@@ -18679,13 +19106,19 @@ xover.listener.on('hotreload', async function (file_path) {
 	}
 	let document = this instanceof Document && this || this.ownerDocument || window.document;
 	const file = new xover.URL(file_path);
+	if (/\/xover\/xo\.js$/i.test(file.pathname || '')) {
+		return location.reload();
+	}
 	let pending_requests = new Set(xover.requests.suspended);
 	let resumed_requests = [...pending_requests].filter(request => {
 		if (request.state !== "suspended" || typeof (request.resume) !== "function") return false;
 		let request_url = request.url;
 		if (!request_url) return false;
-		return `${request_url.pathname || ""}`.toLowerCase() === `${file.pathname || ""}`.toLowerCase()
-			|| file.resource && `${request_url.resource || ""}`.toLowerCase() === `${file.resource}`.toLowerCase();
+		let request_path = typeof request_url.pathname === 'string' ? request_url.pathname.toLowerCase() : '';
+		let file_path = typeof file.pathname === 'string' ? file.pathname.toLowerCase() : '';
+		let request_resource = typeof request_url.resource === 'string' ? request_url.resource.toLowerCase() : '';
+		let file_resource = typeof file.resource === 'string' ? file.resource.toLowerCase() : '';
+		return request_path === file_path || file_resource && request_resource === file_resource;
 	});
 	resumed_requests.forEach(request => request.resume());
 	for (let el of [...document.querySelectorAll("[role=alertdialog],dialog")]) {
@@ -18718,8 +19151,8 @@ xover.listener.on('hotreload', async function (file_path) {
 	}
 	if (file_name) {
 		for (let [key, store] of [...Object.entries(xover.stores), ...Object.entries({ ...xover.sources }).filter(([key]) => customElements.get(key))]) {
-			let source = store.source;
-			if (source.resource.toLowerCase() == file_name.toLowerCase()) {
+			let source = store && store.source;
+			if ((source?.resource || '').toLowerCase() == file_name.toLowerCase()) {
 				store.fetch();
 				not_found = false
 			}
@@ -18956,11 +19389,14 @@ xover.listener.on('click::*[ancestor-or-self::a]', function (event) {
 	if (!srcElement.hasAttribute("href")) return true;
 	let url = xover.URL(srcElement.href);//(srcElement ? srcElement.getAttribute("href") : "");
 
-	if (srcElement && srcElement.getAttribute("target") !== "_self" && url.hash && url.origin !== location.origin) {
-		return;
-	}
+	const target = srcElement.getAttribute('target');
+	if (srcElement.hasAttribute('download') || target && target !== '_self'
+		|| event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+	const currentURL = this.ownerDocument.location.url;
+	if (!url.hash || url.origin !== currentURL.origin || url.pathname !== currentURL.pathname
+		|| url.search !== currentURL.search) return;
 
-	hashtag = url.hash;
+	const hashtag = url.hash;
 	if (hashtag !== undefined && hashtag != this.ownerDocument.location.hash) {
 		let custom_event = new xover.listener.Event('beforeHashChange', [hashtag, (window.top || window).location.hash], url)
 		window.dispatchEvent(custom_event);
@@ -19378,7 +19814,14 @@ xover.listener.on(['change::*[value][xo-slot]:not([onchange]):not([type*="time"]
 	let scope = this.scope;
 	if (!scope) return;
 	//let _attribute = scope instanceof Attr && scope.name || scope instanceof Text && 'text()' || undefined;
-	let value = (srcElement instanceof HTMLInputElement && ['checkbox', 'radio'].includes(srcElement.type)) ? srcElement.checked && srcElement.getAttributeNode("value") || null : ((srcElement instanceof HTMLSelectElement && srcElement.options[srcElement.selectedIndex] || srcElement).getAttributeNode("value"));
+	let prototype = srcElement;
+	let valueDescriptor;
+	while ((prototype = Object.getPrototypeOf(prototype)) && prototype !== HTMLElement.prototype) {
+		valueDescriptor = Object.getOwnPropertyDescriptor(prototype, 'value');
+		if (valueDescriptor) break;
+	}
+	let value = valueDescriptor && typeof valueDescriptor.get === 'function' ? srcElement.value : srcElement.getAttribute('value');
+	if (srcElement instanceof HTMLInputElement && ['checkbox', 'radio'].includes(srcElement.type) && !srcElement.checked) value = null;
 	if ([Node.ATTRIBUTE_NODE, Node.TEXT_NODE].includes(scope.nodeType)) {
 		scope.set(value);
 	} //else if (scope instanceof Node) {
@@ -19391,7 +19834,7 @@ xover.listener.on(['change::*[value][xo-slot]:not([onchange]):not([type*="time"]
 //    if (!(srcElement.files && srcElement.files[0])) return;
 //    let store = await xover.storehouse.files;
 //    let scope = this.scope;
-//    if (!scope) return;
+//    if (!scope || scope.nodeType === Node.COMMENT_NODE) return;
 //    let _attribute = scope instanceof Attr && scope.name || scope instanceof Text && 'text()' || undefined;
 //    store.add(srcElement.files).forEach(record => {
 //        [...srcElement.ownerDocument.querySelectorAll(`*[for="${srcElement.id}"] img`)].forEach(img => img.src = record.uid);
@@ -19436,7 +19879,7 @@ xover.listener.on(`change?old^="blob"&!element.namespaceURI~="xhtml"::@*[.='']`,
 	return removed_file;
 })
 
-xover.modernize();
+xover.modernize().catch(error => console.error('XOver modernization failed', error));
 
 xover.dom.toExcel = (function (table, name) {
 	if (!table.nodeType) table = document.getElementById(table);
@@ -19462,11 +19905,24 @@ xover.listener.on(['load', 'change::meta[name=scroll-restoration]'], function ()
 	xover.site.scrollRestoration = (document.querySelector('meta[name=scroll-restoration]') || document.createElement('p')).getAttribute("content") || history.scrollRestoration
 });
 
-xover.listener.on('login', function () {
-	let login_store = xover.session.authenticationStore;
+xover.listener.on('login', async function ({ request: loginRequest }) {
 	delete xover.session.authenticationStore;
-	return login_store && login_store.resume();
-});
+	const origin = loginRequest?.url?.origin;
+	if (!origin) return;
+
+	await Promise.all([...xover.requests.suspended]
+		.filter(request => request.url?.origin === origin && request.response?.url?.origin === origin
+			&& request.response.status === 401 && request.settings.resumable !== false
+			&& typeof request.settings.authentication === "string" && request.settings.authentication.startsWith("#"))
+		.map(async request => {
+			// A fast login can finish before the 401 handler suspends its attempt.
+			const response = request.response;
+			await request.attempting;
+			if (request.state !== "suspended" || request.response !== response
+				|| request.controller?.signal.aborted || typeof request.resume !== "function") return;
+			request.resume();
+		}));
+}, { priority: -1 });
 
 xover.listener.on("failure", function ({ event, request, response, statusCodes }) {
 	if (!response || statusCodes.ignored.includes(response.status)) return;
@@ -19486,51 +19942,50 @@ xover.listener.on('Response:reject', function ({ event, response = {}, request =
 	}
 })
 
-xover.authenticationFailure = function ({ event, response, request }) {
-	let authentication = request.settings.authentication;
-	if (authentication === undefined || authentication === false || request.settings.resumable === false) return;
-
-	// Values such as "guest:any" are session authentication contracts. They are
-	// intentionally opaque to the generic UI handler; an application-specific
-	// listener may interpret them without turning them into a store name.
-	if (authentication === 'notify' || typeof authentication !== 'string' || !authentication.startsWith('#')) return;
-	let login_store = xover.stores[authentication];
-	if (!login_store) return;
-
-	// The request is suspended by preventDefault. The returned promise only
-	// represents the asynchronous work needed to prepare the authentication UI.
-	event.preventDefault();
-	Object.defineProperty(request, 'authenticationResource', {
-		value: authentication,
-		writable: true,
-		configurable: true
-	});
+xover.authenticationFailure = function ({ event, response, request }) {/*TODO: Revisar este cambio de la IA*/
 	let login = (xover.manifest.server || {}).login;
+	if (request.settings.resumable === false || login == null || login === false
+		|| response.url.origin !== xover.URL(login).origin) return;
+
+	// Never await the next attempt here: the failure dispatcher must finish
+	// suspending this attempt and release request.attempting before resume().
+	let resume = () => xover.delay(1)
+		.then(() => request.attempting)
+		.then(() => { if (request.resume) request.resume(); });
+
 	return Promise.resolve(response.body).then(body => {
-		let challenge = response.headers.get("WWW-Authenticate") || "";
-		let invalid_token = body && body.code === "invalid_token"
-			|| /(?:^|,)\s*error\s*=\s*"?invalid_token"?/i.test(challenge);
-		if (invalid_token && login != null && login !== false && response.url.origin == xover.URL(login).origin && !request.authenticationRetries) {
-			Object.defineProperty(request, "authenticationRetries", {
+		let challenge = response.headers.get('WWW-Authenticate') || '';
+		let invalid_token = body && body.code === 'invalid_token'
+			|| /(?:^|[,\s])error\s*=\s*(?:"invalid_token"|invalid_token)(?=\s|,|$)/i.test(challenge);
+		if (invalid_token && !request.authenticationRetries) {
+			event.preventDefault();
+			Object.defineProperty(request, 'authenticationRetries', {
 				value: 1,
 				writable: true,
 				configurable: true
 			});
 			delete xover.session.id_token;
 			delete xover.session.authorization;
-			xover.delay(1).then(() => request.resume && request.resume());
+			request.headers.delete('authorization');
+			request.applyManifestHeaders();
+			resume();
 			return;
 		}
-		xover.session.authenticationStore = login_store;
-		let rendering = login_store.render(request);
-		// Do not return this promise from the failure listener: fetch must first
-		// enter `suspended` so resume() can start its next attempt.
-		login_store.suspense.then(() => request.resume && request.resume());
-		return rendering;
+
+		let authentication = request.settings.authentication;
+		if (authentication === undefined || authentication === false) return;
+		// Session contracts such as "guest:any" and "notify" remain available
+		// to application listeners; only #store contracts render generic UI.
+		if (authentication === 'notify' || typeof authentication !== 'string' || !authentication.startsWith('#')) return;
+		let login_store = xover.stores[authentication];
+		if (!login_store) return;
+
+		event.preventDefault();
+		return login_store.render(request);
 	});
 }
 
-xover.listener.on('Response:failure?settings.authentication&status=401', xover.authenticationFailure)
+xover.listener.on('Response:failure?status=401', xover.authenticationFailure)
 
 xover.listener.on('SyntaxError', function (e) {
 	console.error(e)
@@ -19580,10 +20035,14 @@ xover.listener.on(['unhandledrejection', 'error'], async (event) => {
 		window.dispatchEvent(error_event);
 		if (error_event.defaultPrevented || error_event.cancelBubble) return;
 	}
-	await xover.ready;
 	try {
+		await xover.ready;
 		let reason = event.error || event.message || event.reason;
 		if (!reason || reason == 'Script error.') return;
+		// Cancelling a request is an expected control-flow outcome.  Its promise
+		// may reach the global rejection handler when the caller has nothing else
+		// to do, but it must not be reported as an application error.
+		if (reason && reason.name === 'AbortError') return;
 		//if (!(/*typeof (reason) == 'string' || */reason instanceof Error)) {
 		let unhandledrejection_event = new xover.listener.Event(`reject`, { ...reason }, reason);
 		window.dispatchEvent(unhandledrejection_event);
