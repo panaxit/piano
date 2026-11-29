@@ -45,20 +45,34 @@ function highlightScore(beat) {
 }
 function displayScore(index, beat=current()) {
   const panel=document.getElementById('scorePanel');
-  if(!panel.open || !chords.length) return;
-  const bars=chords.filter(bar=>bar.row===chords[index].row);
-  const offset=bars.indexOf(chords[index]);
-  const first=Math.floor(offset/2)*2;
-  const visible=bars.slice(first,first+2);
-  const key=[visible[0].start,transpose,$('hands').value].join('/');
-  if(scoreViewKey===key){highlightScore(beat);return;}
-  scoreViewKey=key;
-  $('scoreCaption').textContent=phrases[chords[index].row].label+' · '+visible.map(bar=>chordLabel(bar.c)).join(' / ');
-  const hands=['right','left'].filter(handEnabled);
-  const segments = {left:[], right:[]};
-  const abc=['X:1','M:'+(songMeta.meter||'4/4'),'L:1/8',hands.length===2?'%%score {right left}':'','K:C',
-    ...hands.flatMap(hand=>['V:'+hand+' clef='+(hand==='left'?'bass':'treble'),visible.map(bar=>staffBar(bar,hand,segments[hand])).join(' ')])].join('\n');
-  ABCJS.renderAbc('staffView',abc,{add_classes:true,responsive:'resize',staffwidth:560,paddingtop:8,paddingbottom:8});
+  if (panel.hidden || !chords.length) return;
+  const row = chords[index].row;
+  const width = Math.max(240, $('staffView').clientWidth - 30);
+  const key = [row, width, transpose, $('hands').value].join('/');
+  if (scoreViewKey === key) { highlightScore(beat); return; }
+  scoreViewKey = key;
+  const bars = chords.filter(bar => bar.row === row);
+  const next = chords[chords.indexOf(bars[bars.length - 1]) + 1];
+  const hands = ['right','left'].filter(handEnabled);
+  function render(visible) {
+    const segments = {left:[], right:[]};
+    const abc = ['X:1', 'M:' + (songMeta.meter || '4/4'), 'L:1/8',
+      hands.length === 2 ? '%%score {right left}' : '', 'K:C',
+      ...hands.flatMap(hand => ['V:' + hand + ' clef=' + (hand === 'left' ? 'bass' : 'treble'),
+        visible.map(bar => staffBar(bar, hand, segments[hand])).join(' ')])].join('\n');
+    const [tune] = ABCJS.renderAbc('staffView', abc, {add_classes:true, responsive:'resize',
+      staffwidth:width, wrap:{minSpacing:1.6}, paddingtop:8, paddingbottom:8});
+    return {segments, systems:tune.lines.filter(line => line.staff)};
+  }
+  let result = render(bars);
+  let preview = false;
+  if (next) {
+    const candidate = render([...bars, next]);
+    preview = candidate.systems.length === result.systems.length;
+    result = preview ? candidate : render(bars);
+  }
+  $('scoreCaption').textContent = phrases[row].label + (preview ? ' · Anticipo: ' + chordLabel(next.c) : '');
+  const segments = result.segments;
   scoreNotes = [];
   hands.forEach((hand, voice) => {
     const groups = $('staffView').querySelectorAll('.abcjs-note.abcjs-v' + voice);

@@ -11,35 +11,64 @@
 @media(max-width:650px){.transport>.field{min-width:0}.transport select{width:100%;min-width:0}}
 @media(max-width:650px){.tempo-control{grid-column:1/-1;grid-template-columns:auto auto}.video-controls #tempoReset{grid-column:auto}.video-controls{grid-template-columns:auto auto auto 1fr auto}}
 @media(max-width:450px){.transport{grid-template-columns:1fr}}
-#staffView .sounding-left{fill:#bd5800;color:#bd5800} #staffView .sounding-right{fill:#007f77;color:#007f77}</style>
+#staffView .sounding-left{fill:#bd5800;color:#bd5800} #staffView .sounding-right{fill:#007f77;color:#007f77}
+[hidden]{display:none!important}
+main{width:100%;max-width:1360px}
+.timeline,.tools,.panels{border:1px solid var(--line);padding:.65rem .85rem}
+.timeline{border-radius:14px 14px 0 0;margin-top:1.25rem;background:var(--panel)}
+#phraseRail,.tools,.tray,.scrub,dialog form{display:flex;align-items:center;gap:.55rem}
+#phraseRail,.tools{overflow-x:auto}
+#phraseRail button,.tools button{white-space:nowrap;flex:none}
+#phraseRail button{font-size:.8rem;padding:.45rem .7rem}
+.scrub{font-size:.8rem;font-variant-numeric:tabular-nums}.scrub input{min-width:0}
+.tools{border-block:0}.panels{border-radius:0 0 14px 14px;background:var(--panel)}
+.tray{flex-wrap:wrap}.tray>*{max-width:100%}.tray input,.tray select{max-width:100%}
+button[aria-pressed=true],button[aria-current=step],#play{background:var(--right);color:#10291c}
+#status{display:block;font-size:.8rem;color:var(--muted);margin:.6rem 0}
+#barStrip{flex-basis:100%}.volume{width:9rem}#staffView{background:white;color:#111;border-radius:10px}
+dialog{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:14px;width:min(55rem,94vw);max-height:85dvh}
+dialog::backdrop{background:#000a}dialog form{justify-content:space-between;position:sticky;top:0;background:var(--bg);padding:.6rem 0;z-index:1}dialog h2{margin:0}
+.phrase>button{margin-bottom:.5rem}.tools button,.tray button{min-height:40px}
+main:fullscreen canvas{height:clamp(145px,35dvh,490px)}
+#staffView{background:white;color:#111;border-radius:10px}
+main:fullscreen{max-width:none;height:100%;overflow:auto;background:var(--bg)}
+@media(max-width:650px){main{padding:12px}.tools,.timeline,.panels{padding:.55rem}.tray .field{flex:1 1 9rem;min-width:0}.readout{font-size:.85rem}}
+</style>
 <script src="xover/xo.js?v=c8b8dc8"></script>
 </head>
 <body><main>
-<header><div><div class="eyebrow">Tu práctica de piano</div><h1 id="songTitle">Biblioteca de piano</h1><p id="songArtist">Carga una canción desde un manifiesto Xover.</p></div><span class="badge">Reproductor de partituras</span></header>
-<div class="transport">
-<label class="field">Registro<select id="octave"><option value="-12" selected>Una octava más grave</option><option value="0">Primera versión</option><option value="12">Una octava más aguda</option></select></label>
+<header><div><div class="eyebrow">Tu práctica de piano</div><h1 id="songTitle">Biblioteca de piano</h1><p id="songArtist">Carga una canción desde un manifiesto Xover.</p></div></header>
+<div class="timeline" aria-label="Posición en la pieza">
+<div id="phraseRail" aria-label="Seleccionar frase"></div>
+<div class="scrub"><span id="elapsed">0:00</span><input type="range" id="seek" min="0" max="306" step="0.05" value="0" aria-label="Posición del acompañamiento"><span id="duration"></span></div></div>
+<nav class="tools" aria-label="Herramientas de práctica"><button id="play" aria-label="Reproducir">▶</button><button id="reset" aria-label="Volver al inicio">↺</button>
+<button data-panel="bars">Compases</button><button data-panel="sound">Ritmo y volumen</button>
+<button data-panel="config" aria-label="Configuración">⚙ Ajustes</button><button data-panel="library">Biblioteca</button>
+<button id="viewSwitch" aria-pressed="false">Ver partitura</button><button id="full" aria-label="Pantalla completa">⛶ Pantalla completa</button></nav>
+<section class="panels">
+<div id="library" class="tray"><label class="field">Manifiesto Xover<input id="manifestUrl" type="url" inputmode="url" placeholder="https://servidor/partituras.manifest.json"></label><button id="loadManifest" type="button" aria-describedby="catalogStatus">Cargar</button>
+<label class="field">Partitura disponible<select id="storeSelect" disabled><option value="">Carga un manifiesto</option></select></label>
+<label class="field">Identificador del store<input id="storeId" value="#en-marcha-estoy" pattern="#[A-Za-z0-9._-]+" placeholder="#mi-cancion"></label>
+<label class="field">Cargar XML local<input id="songFile" type="file" accept=".xml,application/xml"></label></div>
+<div id="config" class="tray" hidden><label class="field">Registro<select id="octave"><option value="-12" selected>Una octava más grave</option><option value="0">Primera versión</option><option value="12">Una octava más aguda</option></select></label>
 <label class="field">Manos activas<select id="hands"><option value="both">Ambas manos</option><option value="left">Solo mano izquierda</option><option value="right">Solo mano derecha</option></select></label>
 <label class="field">Forma de tocar<select id="pattern"><option value="rhythm">Acompañamiento rítmico</option><option value="block">Acordes juntos · sencillo</option></select></label>
 <label class="field">Golpes por acorde<select id="strikes"><option value="4" selected>4 · patrón original</option><option value="3">3 · más espaciado</option><option value="2">2 · muy espaciado</option></select></label>
-<label class="field">Manifiesto Xover<input id="manifestUrl" type="url" inputmode="url" placeholder="https://servidor/partituras.manifest.json"></label><button id="loadManifest" type="button" aria-describedby="catalogStatus">Cargar</button>
-<label class="field">Partitura disponible<select id="storeSelect" disabled><option value="">Carga un manifiesto</option></select></label>
-<label class="field">Identificador del store<input id="storeId" value="#en-marcha-estoy" pattern="#[A-Za-z0-9._-]+" placeholder="#mi-cancion"></label>
-<label class="field">Cargar XML local<input id="songFile" type="file" accept=".xml,application/xml"></label>
-</div>
-<p id="catalogStatus" class="hint" role="status" hidden></p>
-<div class="readout" aria-live="polite"><div><small id="position">Acorde 1 de 89</small><div class="chord" id="chord">C</div></div><div><small class="left">I · Mano izquierda / bajo inicial</small><div class="notes left" id="leftNotes"></div></div><div><small class="right">D · Mano derecha / acorde</small><div class="notes right" id="rightNotes"></div></div></div>
-<div class="meta"><div id="nextChord">Siguiente: Bb</div><div class="beats" aria-label="Pulso"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="dot"></span></div><label class="check"><input type="checkbox" id="repeatPhrase"> Repetir esta frase</label></div>
+<div id="vocalControls" hidden><label><input type="checkbox" id="vocalGuide" checked> Tocar la melodía vocal en piano</label></div></div>
+<div id="sound" class="tray" hidden><button id="mute" aria-label="Silenciar">🔊</button><label class="volume"><span class="sr-only">Volumen</span><input id="volume" type="range" min="0" max="100" value="70" aria-label="Volumen"></label><label class="tempo-control">Ritmo <output id="tempoLabel">108 BPM</output><input id="tempo" type="range" min="40" max="200" value="108" aria-label="Velocidad en pulsos por minuto"></label><button id="tempoReset" aria-label="Restablecer ritmo a 108 BPM">108</button></div>
+<div id="bars" class="tray" hidden><div id="barStrip" class="chords"></div><button id="prev" aria-label="Acorde anterior">← Anterior</button> <button id="next" aria-label="Acorde siguiente">Siguiente →</button><label class="check"><input type="checkbox" id="repeatPhrase"> Repetir esta frase</label><button id="showAll">Ver todos</button></div>
+</section>
+<p id="catalogStatus" class="hint" role="status" hidden></p><span id="status" role="status">Listo para tocar</span>
+<section id="pianoView"><div class="readout" aria-live="polite"><div><small id="position">Acorde 1 de 89</small><div class="chord" id="chord">C</div></div><div><small class="left">I · Mano izquierda / bajo inicial</small><div class="notes left" id="leftNotes"></div></div><div><small class="right">D · Mano derecha / acorde</small><div class="notes right" id="rightNotes"></div></div></div>
+<div class="meta"><div id="nextChord">Siguiente: Bb</div><div class="beats" aria-label="Pulso"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="dot"></span></div></div>
 <div class="piano-scroll"><div class="instrument"><canvas id="roll" role="img" aria-label="Notas que descienden hacia las teclas: I para mano izquierda y D para mano derecha"></canvas><div class="keyboard" id="keyboard" aria-label="Teclado de piano interactivo"></div></div></div>
 <div class="legend"><b class="left">I · Mano izquierda</b><b class="right">D · Mano derecha</b><span>Las notas se tocan al llegar a la línea. También puedes pulsar las teclas.</span></div>
-<div id="vocalControls" hidden><label><input type="checkbox" id="vocalGuide" checked> Tocar la melodía vocal en piano</label></div>
-<div class="video-controls" aria-label="Controles de reproducción"><button id="play" aria-label="Reproducir">▶</button><button id="reset" aria-label="Volver al inicio">↺</button><span id="elapsed">0:00</span><input type="range" id="seek" min="0" max="306" step="0.05" value="0" aria-label="Posición del acompañamiento"><span id="duration"></span><button id="mute" aria-label="Silenciar">🔊</button><label class="volume"><span class="sr-only">Volumen</span><input id="volume" type="range" min="0" max="100" value="70" aria-label="Volumen"></label><label class="tempo-control">Ritmo <output id="tempoLabel">108 BPM</output><input id="tempo" type="range" min="40" max="200" value="108" aria-label="Velocidad en pulsos por minuto"></label><button id="tempoReset" aria-label="Restablecer ritmo a 108 BPM">108</button></div>
-<div class="meta"><div><button id="prev" aria-label="Acorde anterior">← Anterior</button> <button id="next" aria-label="Acorde siguiente">Siguiente →</button></div><span id="status" role="status">Listo para tocar</span></div>
-<details id="scorePanel"><summary>Ver partitura</summary><p id="scoreCaption"></p><div id="staffView" style="background:#fff;color:#111;max-width:52rem;border-radius:8px"></div></details>
-<h2>Recorrido de acordes</h2><p class="hint">Carga un manifiesto Xover y selecciona un store, o guarda un XML local con su identificador. Activa «Repetir esta frase» para practicar una sección completa.</p><div id="sequence" class="sequence"></div>
-<footer>Reproductor didáctico con sonido de piano sintetizado. Las partituras, sus metadatos y sus ubicaciones se definen en los manifiestos o en Storehouse.</footer>
+</section>
+<section id="scorePanel" hidden><p id="scoreCaption">Carga una partitura para verla aquí.</p><div id="staffView"></div></section>
+<dialog id="allBars" aria-labelledby="allTitle"><form method="dialog"><h2 id="allTitle">Recorrido completo</h2><button>Cerrar</button></form><div id="sequence" class="sequence"></div></dialog>
 </main>
 <script src="abcjs.js"></script>
-<script src="score-view.js?v=highlight1"></script>
+<script src="score-view.js?v=phrases2"></script>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
@@ -67,23 +96,103 @@ async function start(){if(!chords.length){$('status').textContent='Carga un mani
 function go(b){if(!chords.length)return;const resume=playing;if(resume)pause();else stopVoices();pos=Math.min(total,Math.max(0,b));shown=-1;syncQueue();if(resume)start();else update(pos);}
 function schedule(){if(!playing)return;const now=current(),loopPhrase=phraseAt(anchorBeat);const loop=$('repeatPhrase').checked;const end=loop?loopPhrase.end:total;if(now>=end){if(loop){stopVoices();pos=loopPhrase.start;anchorBeat=pos;anchorTime=ctx.currentTime+.04;syncQueue();}else{pause();pos=total;$('status').textContent='Fin del recorrido';}return;}const ahead=now+.12*bpm/60;while(nextEvent<events.length&&events[nextEvent].b<=ahead){const e=events[nextEvent++];if(e.b>=end)break;const t=anchorTime+(e.b-anchorBeat)*60/bpm;if(t>=ctx.currentTime-.035)tone(e.n,Math.max(ctx.currentTime,t),Math.min(e.d,end-e.b)*60/bpm,e.vel);}}
 function rebuildKeyboard(){const kb=$('keyboard');kb.replaceChildren();keys.clear();geometry.clear();const lo=(songMeta.score?Math.min(36,...melody.map(note=>note.midi)):36)+transpose,hi=(songMeta.score?Math.max(84,...melody.map(note=>note.midi)):84)+transpose;const isBlack=n=>[1,3,6,8,10].includes(n%12);let whites=0;for(let n=lo;n<=hi;n++)if(!isBlack(n))whites++;const w=100/whites;let count=0;for(let n=lo;n<=hi;n++){const black=isBlack(n),x=black?count*w-w*.31:count*w,width=black?w*.62:w;const key=document.createElement('button');key.className='key '+(black?'black':'white');key.style.left=x+'%';key.style.width=width+'%';key.setAttribute('aria-label',noteName(n));const label=document.createElement('span');label.textContent=noteName(n);key.append(label);key.addEventListener('click',async()=>{try{await audio();tone(n,ctx.currentTime,.8,.7);}catch(e){$('status').textContent=e.message;}});kb.append(key);keys.set(n,key);geometry.set(n,{x,w:width});if(!black)count++;}}
-function buildSequence(){$('sequence').replaceChildren();buttons.length=0;phrases.forEach((phrase,r)=>{const wrap=document.createElement('div');wrap.className='phrase';const label=document.createElement('small');label.textContent=phrase.label;wrap.append(label);const group=document.createElement('div');group.className='chords';chords.forEach((ch,i)=>{if(ch.row!==r)return;const button=document.createElement('button');button.textContent=chordLabel(ch.c);button.setAttribute('aria-label',`${songMeta.score?'Compás':'Acorde'} ${i+1}: ${chordLabel(ch.c)}, ${ch.d} pulsos`);button.addEventListener('click',()=>go(ch.start));buttons[i]=button;group.append(button);});wrap.append(group);$('sequence').append(wrap);});}
+const phraseButtons = [];
+function jumpButton(label, beat, closeDialog = false) {
+  const button = document.createElement('button');
+  button.textContent = label;
+  button.onclick = () => {
+    if (closeDialog) $('allBars').close();
+    go(beat);
+  };
+  return button;
+}
+function buildSequence() {
+  $('sequence').replaceChildren();
+  $('phraseRail').replaceChildren();
+  $('barStrip').replaceChildren();
+  buttons.length = phraseButtons.length = 0;
+  for (const phrase of phrases) {
+    const step = jumpButton(phrase.label, phrase.start);
+    phraseButtons.push(step);
+    $('phraseRail').append(step);
+    const section = document.createElement('section');
+    section.className = 'phrase';
+    const group = document.createElement('div');
+    group.className = 'chords';
+    section.append(jumpButton(phrase.label, phrase.start, true), group);
+    $('sequence').append(section);
+    for (const ch of chords.filter(ch => ch.row === phrase.row)) {
+      const button = jumpButton(chordLabel(ch.c), ch.start, true);
+      group.append(button);
+      buttons.push(button);
+    }
+  }
+}
+function syncNavigation(i) {
+  const row = chords[i].row;
+  const rail = $('phraseRail');
+  if (phraseButtons[row].getAttribute('aria-current') !== 'step') {
+    phraseButtons.forEach((btn, r) => btn.setAttribute('aria-current', r === row ? 'step' : 'false'));
+    const step = phraseButtons[row];
+    rail.scrollLeft += step.getBoundingClientRect().left - rail.getBoundingClientRect().left;
+    $('barStrip').replaceChildren();
+    chords.forEach((ch, j) => {
+      if (ch.row !== row) return;
+      const btn = jumpButton(chordLabel(ch.c), ch.start);
+      btn.dataset.index = j;
+      $('barStrip').append(btn);
+    });
+  }
+  for (const btn of $('barStrip').children)
+    btn.setAttribute('aria-current', Number(btn.dataset.index) === i ? 'step' : 'false');
+}
+function selectPanel(id) {
+  for (const btn of document.querySelectorAll('[data-panel]')) {
+    const selected = btn.dataset.panel === id;
+    btn.setAttribute('aria-pressed', selected);
+    $(btn.dataset.panel).hidden = !selected;
+  }
+}
+for (const btn of document.querySelectorAll('[data-panel]'))
+  btn.onclick = () => selectPanel(btn.dataset.panel);
+selectPanel('library');
+$('showAll').onclick = () => $('allBars').showModal();
+$('viewSwitch').onclick = () => {
+  const score = $('scorePanel').hidden;
+  $('scorePanel').hidden = !score;
+  $('pianoView').hidden = score;
+  $('viewSwitch').setAttribute('aria-pressed', score);
+  $('viewSwitch').textContent = score ? 'Ver teclado' : 'Ver partitura';
+  if (score && chords.length) displayScore(indexAt(current()));
+};
+const stage = document.querySelector('main');
+$('full').disabled = !document.fullscreenEnabled;
+$('full').onclick = async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await stage.requestFullscreen();
+  } catch (error) { $('status').textContent = error.message; }
+};
+document.addEventListener('fullscreenchange', () => {
+  $('full').textContent = document.fullscreenElement ? '⛶ Salir' : '⛶ Pantalla completa';
+  $('full').setAttribute('aria-label', document.fullscreenElement ? 'Salir de pantalla completa' : 'Pantalla completa');
+});
 const time=b=>{const s=Math.floor(b*60/bpm);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');};
-function update(b){if(!chords.length){$('position').textContent='Sin partitura';$('chord').textContent='—';$('leftNotes').textContent='Carga un manifiesto';$('rightNotes').textContent='y selecciona un store';$('nextChord').textContent='Sin recurso seleccionado';$('prev').disabled=true;$('next').disabled=true;$('seek').value=0;$('elapsed').textContent='0:00';$('duration').textContent='0:00';keys.forEach(key=>key.classList.remove('lit-left','lit-right'));draw(0);return;}const i=indexAt(b),ch=chords[i],v=voicing(ch.c);displayScore(i,b);if(i!==shown){shown=i;$('chord').textContent=chordLabel(ch.c);$('position').textContent=`${songMeta.score?'Compás':'Acorde'} ${i+1} de ${chords.length}`;$('leftNotes').textContent=handEnabled('left')?noteName(v.left):'Desactivada';$('rightNotes').textContent=handEnabled('right')?v.right.map(noteName).join(' · '):'Desactivada';$('nextChord').textContent=i+1<chords.length?'Siguiente: '+chordLabel(chords[i+1].c):'Último acorde';buttons.forEach((el,j)=>{el.classList.toggle('active',i===j);el.setAttribute('aria-current',i===j?'step':'false');});$('prev').disabled=i===0;$('next').disabled=i===chords.length-1;}
+function update(b){if(!chords.length){$('position').textContent='Sin partitura';$('chord').textContent='—';$('leftNotes').textContent='Carga un manifiesto';$('rightNotes').textContent='y selecciona un store';$('nextChord').textContent='Sin recurso seleccionado';$('prev').disabled=true;$('next').disabled=true;$('seek').value=0;$('elapsed').textContent='0:00';$('duration').textContent='0:00';keys.forEach(key=>key.classList.remove('lit-left','lit-right'));draw(0);return;}const i=indexAt(b),ch=chords[i],v=voicing(ch.c);displayScore(i,b);if(i!==shown){shown=i;syncNavigation(i);$('chord').textContent=chordLabel(ch.c);$('position').textContent=`${songMeta.score?'Compás':'Acorde'} ${i+1} de ${chords.length}`;$('leftNotes').textContent=handEnabled('left')?noteName(v.left):'Desactivada';$('rightNotes').textContent=handEnabled('right')?v.right.map(noteName).join(' · '):'Desactivada';$('nextChord').textContent=i+1<chords.length?'Siguiente: '+chordLabel(chords[i+1].c):'Último acorde';buttons.forEach((el,j)=>{el.classList.toggle('active',i===j);el.setAttribute('aria-current',i===j?'step':'false');});$('prev').disabled=i===0;$('next').disabled=i===chords.length-1;}
  $('seek').value=b;$('elapsed').textContent=time(b);$('duration').textContent=time(total);document.querySelectorAll('.dot').forEach((el,j)=>el.classList.toggle('on',j===Math.floor(b-ch.start)%4));
  const active=new Map();if(!songMeta.score&&!playing&&b<total){if(handEnabled('left'))active.set(v.left,'left');if(handEnabled('right'))v.right.forEach(n=>active.set(n,'right'));}else{for(const e of events){if(e.b>b)break;if(e.b+e.d>b)active.set(e.n,e.hand);}}
  if(songMeta.score){for(const hand of ['left','right'])$(hand+'Notes').textContent=handEnabled(hand)?([...active].filter(([,h])=>h===hand).map(([n])=>noteName(n)).join(' · ')||'—'):'Desactivada';}
  keys.forEach((key,n)=>{key.classList.toggle('lit-left',active.get(n)==='left');key.classList.toggle('lit-right',active.get(n)==='right');});draw(b);
 }
 const canvas=$('roll'),pen=canvas.getContext('2d');let cw=0,chh=0;
-function draw(b){const w=canvas.clientWidth,h=canvas.clientHeight,dpr=window.devicePixelRatio||1;if(cw!==w||chh!==h){cw=w;chh=h;canvas.width=w*dpr;canvas.height=h*dpr;}pen.setTransform(dpr,0,0,dpr,0,0);pen.clearRect(0,0,w,h);const horizon=6,scale=h/horizon;pen.strokeStyle='#26382e';pen.lineWidth=1;geometry.forEach((g,n)=>{if(n%12===0){pen.beginPath();pen.moveTo(g.x*w/100,0);pen.lineTo(g.x*w/100,h);pen.stroke();}});for(let beat=Math.ceil(b);beat<b+horizon;beat++){const y=h-(beat-b)*scale;pen.beginPath();pen.moveTo(0,y);pen.lineTo(w,y);pen.stroke();}
+function draw(b){if($('pianoView').hidden)return;const w=canvas.clientWidth,h=canvas.clientHeight,dpr=window.devicePixelRatio||1;if(cw!==w||chh!==h){cw=w;chh=h;canvas.width=w*dpr;canvas.height=h*dpr;}pen.setTransform(dpr,0,0,dpr,0,0);pen.clearRect(0,0,w,h);const horizon=6,scale=h/horizon;pen.strokeStyle='#26382e';pen.lineWidth=1;geometry.forEach((g,n)=>{if(n%12===0){pen.beginPath();pen.moveTo(g.x*w/100,0);pen.lineTo(g.x*w/100,h);pen.stroke();}});for(let beat=Math.ceil(b);beat<b+horizon;beat++){const y=h-(beat-b)*scale;pen.beginPath();pen.moveTo(0,y);pen.lineTo(w,y);pen.stroke();}
  for(const e of events){if(e.b>b+horizon)break;if(e.b+e.d<b)continue;const g=geometry.get(e.n);if(!g)continue;const x=g.x*w/100+2,bottom=h-(e.b-b)*scale,top=Math.max(0,bottom-e.d*scale),height=Math.min(h,bottom)-top;if(height<=0)continue;pen.fillStyle=e.hand==='left'?'#efb365':'#8fdabb';pen.globalAlpha=e.b<=b?.95:.7;pen.fillRect(x,top,Math.max(3,g.w*w/100-4),Math.max(2,height-2));if(height>17){pen.globalAlpha=1;pen.fillStyle='#14241b';pen.font='bold 10px system-ui';pen.textAlign='center';pen.fillText(e.hand==='left'?'I':'D',x+(g.w*w/100-4)/2,top+13);}}pen.globalAlpha=1;
 }
 $('play').addEventListener('click',()=>playing?pause():start());$('reset').addEventListener('click',()=>{pause();go(0);$('status').textContent=chords.length?'Listo para tocar':'Carga un manifiesto y elige una partitura';});$('prev').addEventListener('click',()=>{if(chords.length)go(chords[Math.max(0,indexAt(current())-1)].start);});$('next').addEventListener('click',()=>{if(chords.length)go(chords[Math.min(chords.length-1,indexAt(current())+1)].start);});$('seek').max=total;$('seek').addEventListener('input',e=>go(+e.target.value));
 function settings(change){const resume=playing;if(resume)pause();else stopVoices();change();buildEvents();shown=-1;syncQueue();update(pos);if(resume)start();}
 function setTempo(value){settings(()=>{bpm=value;$('tempo').value=value;$('tempoLabel').textContent=value+' BPM';});}
 function parseSongXml(text){const doc=new DOMParser().parseFromString(text,'application/xml');if(doc.querySelector('parsererror'))throw Error('No se pudo leer el XML.');const root=doc.documentElement;if(root.tagName!=='piano-song')throw Error('El elemento principal debe ser <piano-song>.');const data=[...root.querySelectorAll('phrases > phrase')].map((phrase,i)=>({id:phrase.getAttribute('id')||`frase-${i+1}`,label:phrase.getAttribute('label')||`Frase ${i+1}`,chords:[...phrase.children].filter(node=>node.tagName==='chord'||(root.getAttribute('playback')==='score'&&node.tagName==='measure')).map(chord=>({symbol:chord.tagName==='measure'?'Compás '+chord.getAttribute('number'):chord.getAttribute('symbol'),beats:chord.getAttribute('beats'),hits:chord.hasAttribute('hits')?+chord.getAttribute('hits'):null}))}));const notes=[...root.querySelectorAll('melody > note, vocal > note')].map(note=>({vocal:note.parentElement.tagName==='vocal',midi:+note.getAttribute('midi'),start:+note.getAttribute('start'),beats:+note.getAttribute('beats'),hand:note.getAttribute('hand')||'right',velocity:note.hasAttribute('velocity')?+note.getAttribute('velocity'):.55})).filter(note=>Number.isFinite(note.midi)&&Number.isFinite(note.start)&&Number.isFinite(note.beats)&&note.beats>0);return{data,notes,meta:{meter:/^\d+\/\d+$/.test(root.getAttribute('meter'))?root.getAttribute('meter'):'4/4',score:root.getAttribute('playback')==='score',title:root.getAttribute('title')||'Canción sin título',artist:root.getAttribute('artist')||'Acompañamiento para piano',tempo:root.hasAttribute('tempo')?+root.getAttribute('tempo'):null}};}
-function applySong(model){pause();prepareSong(model.data,model.meta,model.notes);$('vocalControls').hidden=!model.notes.some(note=>note.vocal);$('vocalGuide').checked=true;if(songMeta.score){transpose=0;$('octave').value='0';}rebuildKeyboard();if(Number.isFinite(model.meta.tempo)&&model.meta.tempo>0){bpm=model.meta.tempo;$('tempo').value=bpm;$('tempoLabel').textContent=bpm+' BPM';}$('seek').max=total;pos=0;shown=-1;buildSequence();buildEvents();syncQueue();update(0);$('status').textContent='Canción cargada';}
+function applySong(model){pause();selectPanel('bars');prepareSong(model.data,model.meta,model.notes);$('vocalControls').hidden=!model.notes.some(note=>note.vocal);$('vocalGuide').checked=true;if(songMeta.score){transpose=0;$('octave').value='0';}rebuildKeyboard();if(Number.isFinite(model.meta.tempo)&&model.meta.tempo>0){bpm=model.meta.tempo;$('tempo').value=bpm;$('tempoLabel').textContent=bpm+' BPM';}$('seek').max=total;pos=0;shown=-1;buildSequence();buildEvents();syncQueue();update(0);$('status').textContent='Canción cargada';}
 function storeTag(value){const tag=value.trim();if(!/^#[A-Za-z0-9._-]+$/.test(tag))throw Error('El identificador debe comenzar con # y no llevar espacios.');return tag;}
 const scoreNameOrder = new Intl.Collator('es', {numeric: true, sensitivity: 'base'});
 function addStoreOption(tag) {
@@ -216,7 +325,7 @@ function runCatalogLoad(action) {
   })();
 }
 
-$('tempo').addEventListener('input',e=>setTempo(+e.target.value));$('tempoReset').addEventListener('click',()=>setTempo(songMeta.tempo||108));$('octave').addEventListener('change',e=>settings(()=>{transpose=+e.target.value;rebuildKeyboard();}));$('pattern').addEventListener('change',()=>settings(()=>{}));$('strikes').addEventListener('change',()=>settings(()=>{}));$('vocalGuide').addEventListener('change',()=>settings(()=>{}));$('hands').addEventListener('change',()=>settings(()=>{}));$('repeatPhrase').addEventListener('change',()=>{if(chords.length){const phrase=phraseAt(current());go(phrase.start);}});$('loadManifest').addEventListener('click', () => runCatalogLoad(() =>
+$('tempo').addEventListener('input',e=>setTempo(+e.target.value));$('tempoReset').addEventListener('click',()=>setTempo(songMeta.tempo||108));$('octave').addEventListener('change',e=>settings(()=>{transpose=+e.target.value;rebuildKeyboard();}));$('pattern').addEventListener('change',()=>settings(()=>{}));$('strikes').addEventListener('change',()=>settings(()=>{}));$('vocalGuide').addEventListener('change',()=>settings(()=>{}));$('hands').addEventListener('change',()=>settings(()=>{}));$('repeatPhrase').addEventListener('change',()=>{if(chords.length && $('repeatPhrase').checked) go(phraseAt(current()).start);});$('loadManifest').addEventListener('click', () => runCatalogLoad(() =>
   loadManifest(hashManifest() === $('manifestUrl').value.trim() ? requestedStore() : null)));
 $('storeSelect').addEventListener('change', event => {
   const url = currentManifestUrl || $('manifestUrl').value.trim();
@@ -232,5 +341,5 @@ window.addEventListener('DOMContentLoaded', () => {
 });
 $('songFile').addEventListener('change',async e=>{const file=e.target.files[0];if(!file)return;try{const tag=storeTag($('storeId').value),text=await file.text();parseSongXml(text);await cacheSong(tag,text,file.type||'application/xml');addStoreOption(tag);$('storeSelect').value=tag;applySong(parseSongXml(text));$('status').textContent='Partitura guardada en Storehouse';}catch(error){$('status').textContent=error.message;$('status').classList.add('error');}e.target.value='';});$('volume').addEventListener('input',e=>{volume=+e.target.value/100;muted=volume===0;updateVolume();});$('mute').addEventListener('click',()=>{muted=!muted;updateVolume();});
 document.addEventListener('keydown',e=>{if(e.code==='Space'&&!['INPUT','SELECT','BUTTON'].includes(document.activeElement.tagName)){e.preventDefault();playing?pause():start();}});document.addEventListener('visibilitychange',()=>{if(document.hidden&&playing)pause();});window.addEventListener('pagehide',()=>{if(ctx)pause();});
-$('scorePanel').addEventListener('toggle',()=>{if(chords.length)displayScore(indexAt(current()));});buildSequence();buildEvents();rebuildKeyboard();$('seek').max=0;update(0);function frame(){update(chords.length?Math.min(total,current()):0);requestAnimationFrame(frame);}requestAnimationFrame(frame);
+buildSequence();buildEvents();rebuildKeyboard();$('seek').max=0;update(0);function frame(){update(chords.length?Math.min(total,current()):0);requestAnimationFrame(frame);}requestAnimationFrame(frame);
 </script></body></html>
