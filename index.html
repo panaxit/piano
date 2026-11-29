@@ -80,6 +80,10 @@ dialog h2{font-size:1.1rem;margin:0}.sequence{display:grid;grid-template-columns
 .score-info{justify-content:space-between;margin-bottom:.3rem}.score-info #scoreCaption{margin:0}
 #pitchLabels{font-size:.77rem;font-variant-numeric:tabular-nums}#pitchLabels [data-clef=right]{color:#00675e}#pitchLabels [data-clef=left]{color:#904000}
 .score-pitch-label{font:600 11px system-ui,sans-serif;paint-order:stroke;stroke:#f7f6ef;stroke-width:3px;stroke-linejoin:round;pointer-events:none}
+.adjust-range{display:inline-flex;align-items:center;gap:.35rem;min-width:0}
+.scrub>.adjust-range{flex:1}.adjust-range input{margin:0}.adjust{display:grid;place-items:center;width:32px;height:32px;padding:0;flex:none;font-size:1.1rem;line-height:1}
+#sound .tempo-control{flex-wrap:wrap}#sound .volume,#sound .tempo-control{max-width:100%}
+@media(max-width:680px){.adjust-range{gap:.18rem}#sound .adjust-range input{width:clamp(56px,20vw,110px)}}
 </style>
 <script src="xover/xo.js?v=c8b8dc8"></script>
 </head>
@@ -93,7 +97,7 @@ dialog h2{font-size:1.1rem;margin:0}.sequence{display:grid;grid-template-columns
 </div>
 <div class="dock"><div class="timeline" aria-label="Posición en la pieza">
 <div id="phraseRail" role="group" aria-label="Seleccionar frase"></div>
-<div class="scrub"><span id="elapsed">0:00</span><input type="range" id="seek" min="0" max="306" step="0.05" value="0" aria-label="Posición del acompañamiento"><span id="duration"></span></div></div>
+<div class="scrub"><span id="elapsed">0:00</span><span class="adjust-range" role="group" aria-label="Posición"><button type="button" class="adjust" data-range="seek" data-delta="-1" aria-label="Retroceder un pulso" title="Retroceder un pulso">−</button><input type="range" id="seek" min="0" max="306" step="0.05" value="0" aria-label="Posición del acompañamiento"><button type="button" class="adjust" data-range="seek" data-delta="1" aria-label="Avanzar un pulso" title="Avanzar un pulso">+</button></span><span id="duration"></span></div></div>
 <nav class="tools" aria-label="Herramientas de práctica"><button id="play" aria-label="Reproducir">▶</button><button id="reset" aria-label="Volver al inicio">↺</button>
 <button data-panel="bars">Compases</button><button data-panel="sound">Ritmo y volumen</button>
 <button data-panel="config" aria-label="Configuración">⚙ Ajustes</button><button data-panel="library">Biblioteca</button>
@@ -109,7 +113,7 @@ dialog h2{font-size:1.1rem;margin:0}.sequence{display:grid;grid-template-columns
 <label class="field">Golpes por acorde<select id="strikes"><option value="4" selected>4 · patrón original</option><option value="3">3 · más espaciado</option><option value="2">2 · muy espaciado</option></select></label>
 <label class="field">Nombres en la partitura<select id="staffNames"><option value="both">Ambas claves</option><option value="right">Solo clave de sol</option><option value="left">Solo clave de fa</option><option value="off">Ocultos</option></select></label>
 <div id="vocalControls" hidden><label><input type="checkbox" id="vocalGuide" checked> Tocar la melodía vocal en piano</label></div></div>
-<div id="sound" class="tray" hidden><button id="mute" aria-label="Silenciar">🔊</button><label class="volume"><span class="sr-only">Volumen</span><input id="volume" type="range" min="0" max="100" value="70" aria-label="Volumen"></label><label class="tempo-control">Ritmo <output id="tempoLabel">108 BPM</output><input id="tempo" type="range" min="40" max="200" value="108" aria-label="Velocidad en pulsos por minuto"></label><button id="tempoReset" aria-label="Restablecer ritmo a 108 BPM">108</button></div>
+<div id="sound" class="tray" hidden><button id="mute" aria-label="Silenciar">🔊</button><div class="volume"><span class="adjust-range" role="group" aria-label="Volumen"><button type="button" class="adjust" data-range="volume" data-delta="-5" aria-label="Bajar el volumen cinco puntos" title="Bajar el volumen cinco puntos">−</button><input id="volume" type="range" min="0" max="100" value="70" aria-label="Volumen"><button type="button" class="adjust" data-range="volume" data-delta="5" aria-label="Subir el volumen cinco puntos" title="Subir el volumen cinco puntos">+</button></span></div><div class="tempo-control">Ritmo <output id="tempoLabel">108 BPM</output><span class="adjust-range" role="group" aria-label="Tempo"><button type="button" class="adjust" data-range="tempo" data-delta="-1" aria-label="Reducir el tempo un BPM" title="Reducir el tempo un BPM">−</button><input id="tempo" type="range" min="40" max="200" value="108" aria-label="Velocidad en pulsos por minuto"><button type="button" class="adjust" data-range="tempo" data-delta="1" aria-label="Aumentar el tempo un BPM" title="Aumentar el tempo un BPM">+</button></span></div><button id="tempoReset" aria-label="Restablecer ritmo a 108 BPM">108</button></div>
 <div id="bars" class="tray" hidden><div id="barStrip" class="chords"></div><button id="prev" aria-label="Acorde anterior">← Anterior</button> <button id="next" aria-label="Acorde siguiente">Siguiente →</button><label class="check"><input type="checkbox" id="repeatPhrase"> Repetir esta frase</label><button id="showAll">Ver todos</button></div>
 </section>
 <div class="feedback"><p id="catalogStatus" class="hint" role="status" hidden></p><span id="status" class="sr-only" role="status">Listo para tocar</span>
@@ -370,6 +374,9 @@ function applySong(model) {
     $('tempo').value = bpm;
     $('tempoLabel').textContent = bpm + ' BPM';
   }
+  const originalTempo = songMeta.tempo || 108;
+  $('tempoReset').textContent = originalTempo + ' BPM';
+  $('tempoReset').setAttribute('aria-label', 'Restablecer ritmo a ' + originalTempo + ' BPM');
   $('seek').max = total;
   buildEvents();
   rebuildKeyboard();
@@ -509,6 +516,18 @@ function runCatalogLoad(action) {
   })();
 }
 
+// Use the same input handlers as dragging the sliders, including playback re-anchoring.
+for (const button of document.querySelectorAll('button[data-range]')) {
+  button.addEventListener('click', () => {
+    const slider = $(button.dataset.range);
+    if (slider.id === 'seek' && !chords.length) return;
+    const steps = Math.round(Number(button.dataset.delta) / Number(slider.step || 1));
+    const before = slider.value;
+    if (steps > 0) slider.stepUp(steps);
+    else slider.stepDown(-steps);
+    if (slider.value !== before) slider.dispatchEvent(new Event('input', {bubbles:true}));
+  });
+}
 $('tempo').addEventListener('input',e=>setTempo(+e.target.value));$('tempoReset').addEventListener('click',()=>setTempo(songMeta.tempo||108));$('octave').addEventListener('change',e=>settings(()=>{transpose=+e.target.value;}));$('pattern').addEventListener('change',()=>settings(()=>{}));$('strikes').addEventListener('change',()=>settings(()=>{}));$('vocalGuide').addEventListener('change',()=>settings(()=>{}));$('hands').addEventListener('change',()=>settings(()=>{}));$('repeatPhrase').addEventListener('change',()=>{if(chords.length && $('repeatPhrase').checked) go(phraseAt(current()).start);});$('loadManifest').addEventListener('click', () => runCatalogLoad(() =>
   loadManifest(hashManifest() === $('manifestUrl').value.trim() ? requestedStore() : null)));
 $('storeSelect').addEventListener('change', event => {
