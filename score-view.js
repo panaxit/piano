@@ -43,6 +43,59 @@ function staffBar(bar, hand, segments) {
 }
 let scoreViewKey='';
 let scoreNotes = [];
+let selectedMeasure = null;
+
+const staffView = document.getElementById('staffView');
+function selectStaffMeasure(event) {
+  const target = event.target.closest('.score-measure');
+  if (!target) return;
+  if (event.type === 'keydown' && event.key !== 'Enter' && event.key !== ' ') return;
+  if (event.type === 'click' && event.button !== 0) return;
+  event.preventDefault();
+  go(Number(target.dataset.beat));
+}
+staffView.addEventListener('click', selectStaffMeasure);
+staffView.addEventListener('keydown', selectStaffMeasure);
+
+function markStaffMeasure(measure) {
+  if (measure === selectedMeasure) return;
+  selectedMeasure?.removeAttribute('aria-current');
+  measure?.setAttribute('aria-current', 'true');
+  selectedMeasure = measure;
+}
+
+function addMeasureTargets(surface, bars) {
+  const targets = new Map();
+  for (const system of surface.querySelectorAll('.abcjs-staff-wrapper')) {
+    const staff = system.querySelector('.abcjs-staff.abcjs-v0');
+    if (!staff) continue;
+    const bounds = system.getBBox();
+    let left = staff.getBBox().x;
+    // ABCJS draws the closing barline once per voice. The mm class indexes
+    // the measure within the whole rendered phrase, even across staff systems.
+    for (const barline of system.querySelectorAll('.abcjs-bar.abcjs-v0')) {
+      const measureClass = [...barline.classList].find(name => /^abcjs-mm\d+$/.test(name));
+      const bar = bars[Number(measureClass?.slice('abcjs-mm'.length))];
+      const {x, width} = barline.getBBox();
+      const right = x + width / 2;
+      if (!bar || right <= left) continue;
+      const target = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      target.setAttribute('class', 'score-measure');
+      target.setAttribute('x', left);
+      target.setAttribute('y', bounds.y - 3);
+      target.setAttribute('width', right - left);
+      target.setAttribute('height', bounds.height + 6);
+      target.setAttribute('tabindex', '0');
+      target.setAttribute('role', 'button');
+      target.setAttribute('aria-label', songMeta.score ? bar.c : 'Acorde ' + chordLabel(bar.c));
+      target.dataset.beat = bar.start;
+      system.append(target);
+      targets.set(bar, target);
+      left = right;
+    }
+  }
+  return targets;
+}
 // Store system centres in content coordinates; scrolling does not change them.
 let scoreSystems = [];
 let scoreLayoutDirty = true;
@@ -135,7 +188,10 @@ function highlightScore(beat) {
   }
   for (const [hand,id] of [['right','pitchRight'],['left','pitchLeft']]) {
     const output = $(id);
-    if (output.textContent !== labels[hand]) output.textContent = labels[hand];
+    if (output.textContent !== labels[hand]) {
+      output.textContent = labels[hand];
+      output.title = labels[hand];
+    }
   }
 }
 // Measure each phrase offscreen at the width it will occupy in the continuous score.
@@ -151,10 +207,11 @@ function engravePhrase(bars, width) {
   staging.style.cssText = 'position:fixed;left:-100000px;top:0;visibility:hidden;pointer-events:none;width:' + (width + 30) + 'px';
   staging.append(surface);
   document.body.append(staging);
-  let tune;
+  let tune, targets;
   try {
     [tune] = ABCJS.renderAbc(surface, abc, {add_classes:true, responsive:'resize',
       staffwidth:width, wrap:{minSpacing:1.6}, paddingtop:8, paddingbottom:8});
+    targets = addMeasureTargets(surface, bars);
   } finally {
     staging.remove();
     surface.remove();
@@ -176,7 +233,7 @@ function engravePhrase(bars, width) {
     barIndex += line.staff[0].voices[0].filter(el => el.el_type === 'bar').length;
     return {id:'abcjs-l' + index, start};
   });
-  return {surface, notes, systems};
+  return {surface, notes, systems, targets};
 }
 
 function phraseLayout(row, width) {
@@ -210,6 +267,7 @@ function currentLayout() {
     const rows = [...new Set(chords.map(chord => chord.row))];
     scoreLayout = {width, events, rows, pages:new Map(), mounted:false, error:null};
     $('staffView').replaceChildren();
+    markStaffMeasure(null);
     scoreNotes = [];
     setScoreSystems([]);
     scoreViewKey = '';
@@ -315,5 +373,6 @@ function displayScore(index, beat=current()) {
     $('scoreCaption').textContent = phrases[row].label;
     scoreNotes = layout.pages.get(row).notes;
   }
+  markStaffMeasure(layout.pages.get(row).targets.get(chords[index]));
   highlightScore(beat);
 }

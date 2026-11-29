@@ -97,7 +97,7 @@ dialog h2{font-size:1.1rem;margin:0}.sequence{display:grid;grid-template-columns
 .header-details #scoreCaption{color:inherit}.header-details #pitchLabels [data-clef=right]{color:var(--right)}.header-details #pitchLabels [data-clef=left]{color:var(--left)}
 .header-details .readout{position:static;max-width:none;background:none;padding:0}.header-details .readout>div,.header-details .notes,.header-details .chord{display:inline}
 .header-details .readout small{margin-inline-end:.24rem}
-.stage:has(#scorePanel[hidden]) .score-info,.stage:has(#pianoView[hidden]) .readout{display:none}
+.stage:has(#scorePanel[hidden]) :is(#pitchLabels,#scoreCaption),.stage:has(#pianoView[hidden]) .readout{display:none}
 #scorePanel{padding:clamp(12px,1.8dvh,20px) clamp(.35rem,1.2vw,1.2rem) .3rem;overflow:hidden}
 .stage:has(#scorePanel:not([hidden])) header{background:#eceee7;color:#202d26;border-bottom:1px solid #cfd6cc}
 .stage:has(#scorePanel:not([hidden])) .header-details,.stage:has(#scorePanel:not([hidden])) #songArtist{color:#3c4d43}
@@ -106,11 +106,43 @@ dialog h2{font-size:1.1rem;margin:0}.sequence{display:grid;grid-template-columns
 #scorePanel[aria-busy=true] #scoreScroll{visibility:hidden}
 #paperProgress{position:absolute;inset:0;display:grid;place-items:center;padding:1rem;text-align:center;color:#324c40;font-variant-numeric:tabular-nums}
 @media(max-width:760px){.stage header,.stage:has(#pianoView:not([hidden])) header{flex-wrap:wrap;gap:.12rem .55rem}.stage h1{flex:1 1 12rem}.header-details{max-width:100%;margin-left:auto;gap:.1rem .6rem;font-size:.71rem}.header-details .readout>div:not(:first-child){display:none}}
+.stage:has(#scorePanel:not([hidden])) .header-details {
+  display:grid;
+  flex:0 0 clamp(30rem,60vw,58rem);
+  grid-template-columns:minmax(0,1fr) minmax(8rem,16rem) minmax(7rem,9rem);
+  column-gap:.85rem;
+}
+.header-details #scoreCaption {
+  margin:0;
+  text-align:right;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.stage:has(#scorePanel:not([hidden])) #songArtist{text-align:right}
+#pitchLabels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.3rem .65rem}
+#pitchLabels span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#pitchLabels [data-clef=left]{grid-column:2}
+.score-measure{fill:transparent;cursor:pointer}
+.score-measure[aria-current=true]{fill:#28796312}
+@media(hover:hover){.score-measure:hover{fill:#28796320}}
+.score-measure:focus-visible{stroke:#287963;stroke-width:2;outline:none}
+@media(max-width:760px) {
+  .stage:has(#scorePanel:not([hidden])) h1 {flex-basis:100%}
+  .stage:has(#scorePanel:not([hidden])) .header-details {
+    flex:1 1 100%;
+    grid-template-columns:minmax(0,1fr) minmax(0,46%);
+    grid-template-rows:repeat(2,minmax(1em,auto));
+    gap:.05rem .6rem;
+  }
+  #pitchLabels{grid-row:span 2;grid-template-columns:minmax(0,1fr);gap:.05rem}
+  #pitchLabels [data-clef=left]{grid-column:1;grid-row:2}
+}
 </style>
 <script src="xover/xo.js?v=c8b8dc8"></script>
 </head>
 <body><main>
-<div class="stage"><header><h1 id="songTitle">Biblioteca de piano</h1><div class="header-details"><p id="songArtist">Carga una canción desde un manifiesto Xover.</p><div class="score-info"><p id="scoreCaption">Carga una partitura para verla aquí.</p><div id="pitchLabels"><span data-clef="right">Sol <b id="pitchRight">—</b></span><span data-clef="left">Fa <b id="pitchLeft">—</b></span></div></div><div class="readout" aria-live="polite"><div><small id="position">Acorde 1 de 89</small><div class="chord" id="chord">C</div></div><div><small class="left">Izquierda</small><div class="notes left" id="leftNotes"></div></div><div><small class="right">Derecha</small><div class="notes right" id="rightNotes"></div></div></div></div></header>
+<div class="stage"><header><h1 id="songTitle">Biblioteca de piano</h1><div class="header-details"><div id="pitchLabels"><span data-clef="right">Sol <b id="pitchRight">—</b></span><span data-clef="left">Fa <b id="pitchLeft">—</b></span></div><p id="songArtist">Carga una canción desde un manifiesto Xover.</p><p id="scoreCaption">Carga una partitura para verla aquí.</p><div class="readout" aria-live="polite"><div><small id="position">Acorde 1 de 89</small><div class="chord" id="chord">C</div></div><div><small class="left">Izquierda</small><div class="notes left" id="leftNotes"></div></div><div><small class="right">Derecha</small><div class="notes right" id="rightNotes"></div></div></div></div></header>
 <section id="pianoView">
 <div class="meta"><div id="nextChord">Siguiente: Bb</div><div class="beats" aria-label="Pulso"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="dot"></span></div></div>
 <div class="piano-scroll"><div class="instrument"><canvas id="roll" role="img" aria-label="Notas que descienden hacia las teclas: I para mano izquierda y D para mano derecha"></canvas><div class="keyboard" id="keyboard" aria-label="Teclado de piano interactivo"></div></div></div>
@@ -143,7 +175,7 @@ dialog h2{font-size:1.1rem;margin:0}.sequence{display:grid;grid-template-columns
 <dialog id="allBars" aria-labelledby="allTitle"><form method="dialog"><h2 id="allTitle">Recorrido completo</h2><button>Cerrar</button></form><div id="sequence" class="sequence"></div></dialog>
 </main>
 <script src="abcjs.js"></script>
-<script src="score-view.js?v=continuous-paper5"></script>
+<script src="score-view.js?v=touch-measures1"></script>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
