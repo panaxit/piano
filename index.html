@@ -72,8 +72,8 @@ canvas{display:block;width:100%;height:100%;min-height:0}
 dialog{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:12px;width:min(55rem,94vw);max-height:80dvh}
 dialog::backdrop{background:#000a}dialog form{position:sticky;top:0;justify-content:space-between;background:var(--bg);padding:.4rem 0}
 dialog h2{font-size:1.1rem;margin:0}.sequence{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:.7rem}.phrase{padding:.6rem;border:1px solid var(--line);border-radius:8px}.phrase>button{margin-bottom:.45rem}
-@media(max-width:680px){.readout>div:not(:first-child){display:none}.dock{padding-inline:.45rem}.tools{gap:.3rem}.tools button{padding:.4rem .5rem}.tray .field{flex:1 1 9rem}.tray select,.tray input:not([type=checkbox]){min-width:0}.stage:has(#pianoView:not([hidden])) header{max-width:67%}.readout{right:.5rem;max-width:28%}}
-@media(max-height:480px){header{top:.2rem;left:.5rem;padding:.2rem .5rem}h1{font-size:.95rem}#songArtist{display:none}#scorePanel{padding-top:2rem}.readout{top:.25rem;padding:.2rem .4rem}.tools button{min-height:30px}.dock{max-height:53dvh}.tray button{padding:.24rem .48rem}}
+@media(max-width:680px){.dock{padding-inline:.45rem}.tools{gap:.3rem}.tools button{padding:.4rem .5rem}.tray .field{flex:1 1 9rem}.tray select,.tray input:not([type=checkbox]){min-width:0}.stage:has(#pianoView:not([hidden])) header{max-width:67%}.readout{right:.5rem;max-width:28%}}
+@media(max-height:480px){header{top:.2rem;left:.5rem;padding:.2rem .5rem}h1{font-size:.95rem}#scorePanel{padding-top:2rem}.readout{top:.25rem;padding:.2rem .4rem}.tools button{min-height:30px}.dock{max-height:53dvh}.tray button{padding:.24rem .48rem}}
 .dock:not(:has(#library:not([hidden]))) #catalogStatus:not(.error):not([aria-busy=true]){display:none}
 #phraseRail button{position:relative;overflow:hidden}
 #phraseRail button[aria-current=step]::after{content:"";position:absolute;bottom:1px;left:1px;width:var(--phrase-progress,0%);height:3px;max-width:calc(100% - 2px);border-radius:2px;background:currentColor;pointer-events:none}
@@ -89,12 +89,21 @@ dialog h2{font-size:1.1rem;margin:0}.sequence{display:grid;grid-template-columns
 /* Shared transport header. Its actual height reserves space above the score and keys. */
 .stage{display:grid;grid-template-rows:auto minmax(0,1fr)}
 .stage header,.stage:has(#pianoView:not([hidden])) header{position:static;max-width:none;display:flex;align-items:center;gap:.4rem 1rem;justify-content:space-between;padding:.4rem max(.8rem,env(safe-area-inset-right)) .4rem max(.8rem,env(safe-area-inset-left));border-radius:0;background:#1a231f}
-.stage h1{min-width:0;flex:1 1 auto;font-size:clamp(.95rem,1.6vw,1.45rem)}
-.header-details,.header-details .score-info,.header-details .readout{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:.2rem .85rem;margin:0}
-.header-details{max-width:68%;color:#d5e2d9;font-size:.78rem}
-.header-details #songArtist{display:block;margin:0;color:#c6d4cb;font-size:inherit}
+.player-identity{align-self:flex-start;min-width:0;flex:1 1 0}
+#songTitle[hidden]+#songArtist{margin-top:0}
+.stage h1{font-size:clamp(.95rem,1.6vw,1.45rem)}
+.header-details{
+  display:grid;
+  flex:0 0 clamp(16rem,38vw,32rem);
+  min-width:0;
+  grid-template-columns:minmax(0,1fr);
+  gap:.15rem .75rem;
+  color:#d5e2d9;
+  font-size:.78rem;
+}
 .header-details #scoreCaption{color:inherit}.header-details #pitchLabels [data-clef=right]{color:var(--right)}.header-details #pitchLabels [data-clef=left]{color:var(--left)}
-.header-details .readout{position:static;max-width:none;background:none;padding:0}.header-details .readout>div,.header-details .notes,.header-details .chord{display:inline}
+.header-details .readout{position:static;max-width:none;background:none;padding:0}
+.header-details .notes,.header-details .chord{display:inline}
 .header-details .readout small{margin-inline-end:.24rem}
 
 #scorePanel{padding:clamp(12px,1.8dvh,20px) clamp(.35rem,1.2vw,1.2rem) .3rem;overflow:hidden}
@@ -104,57 +113,44 @@ dialog h2{font-size:1.1rem;margin:0}.sequence{display:grid;grid-template-columns
 #scorePanel{position:relative}
 #scorePanel[aria-busy=true] #scoreScroll{visibility:hidden}
 #paperProgress{position:absolute;inset:0;display:grid;place-items:center;padding:1rem;text-align:center;color:#324c40;font-variant-numeric:tabular-nums}
-@media(max-width:760px){.stage header,.stage:has(#pianoView:not([hidden])) header{flex-wrap:wrap;gap:.12rem .55rem}.stage h1{flex:1 1 12rem}.header-details{max-width:100%;margin-left:auto;gap:.1rem .6rem;font-size:.71rem}.header-details .readout>div:not(:first-child){display:none}}
-.stage:has(#scorePanel:not([hidden])) .header-details {
+@media(max-width:760px){.stage header,.stage:has(#pianoView:not([hidden])) header{flex-wrap:wrap;gap:.12rem .55rem}.player-identity{flex-basis:100%}.header-details{max-width:100%;margin-left:auto;gap:.1rem .6rem;font-size:.71rem}}
+#scoreCaption{margin:0}
+#pitchLabels,#pianoReadout{
   display:grid;
-  flex:0 0 clamp(30rem,60vw,58rem);
-  grid-template-columns:minmax(0,1fr) minmax(7rem,9rem) minmax(8rem,16rem);
-  column-gap:.85rem;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:.15rem .75rem;
 }
-.header-details #scoreCaption {
-  margin:0;
+#scoreCaption,#pianoPosition{
+  grid-column:1 / -1;
   text-align:right;
+  min-width:0;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+  font-variant-numeric:tabular-nums;
+}
+#pitchLabels>span,.piano-note-readout{
   overflow:hidden;
   text-overflow:ellipsis;
   white-space:nowrap;
 }
-.stage:has(#scorePanel:not([hidden])) #songArtist{text-align:right}
-#pitchLabels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.3rem .65rem}
-#pitchLabels span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#pitchLabels [data-clef=left]{grid-column:2}
+#pitchLabels [data-clef=left],.piano-note-readout:last-child{grid-column:2}
 .score-measure{fill:none;stroke:none;outline:none;pointer-events:all;cursor:pointer}
 .score-measure.is-picked{fill:rgb(40 121 99 / 7%)}
 @media(hover:hover){.score-measure:hover{fill:rgb(40 121 99 / 5%)}}
 .score-measure:focus-visible{stroke:#4b826e;stroke-width:1;vector-effect:non-scaling-stroke}
-@media(max-width:760px) {
-  .stage:has(#scorePanel:not([hidden])) h1 {flex-basis:100%}
-  .stage:has(#scorePanel:not([hidden])) .header-details {
-    flex:1 1 100%;
-    grid-template-columns:minmax(0,1fr) minmax(0,46%);
-    grid-template-rows:repeat(2,minmax(1em,auto));
-    gap:.05rem .6rem;
-  }
-  #pitchLabels{grid-row:1 / span 2;grid-template-columns:minmax(0,1fr);gap:.05rem}
-  #pitchLabels [data-clef=left]{grid-column:1;grid-row:2}
-}
+@media(max-width:760px){#headerDetails{flex:1 1 100%}}
 .score-repeat-preview{padding-top:.4rem;border-top:1px solid #d0d8ce;pointer-events:none}
 .score-repeat-preview p{font-size:.8rem;color:#40564a;margin:.2rem 1rem 0}
 #pianoView,#scorePanel{grid-row:2}
-.stage:has(#scorePanel:not([hidden])) #pitchLabels{grid-column:1}
-.stage:has(#scorePanel:not([hidden])) #scoreCaption{grid-column:2}
-.stage:has(#scorePanel:not([hidden])) #songArtist{grid-column:3}
 #headerDetails{margin-inline-start:auto}
 .header-settings{display:flex;flex-wrap:wrap;align-items:center;gap:.3rem .7rem;min-width:0;border:1px solid var(--line);border-radius:7px;padding:.35rem .55rem}
 .header-settings legend{color:var(--muted);font-size:.72rem;padding:0 .2rem}
-@media(max-width:760px){
-  .stage:has(#scorePanel:not([hidden])) #scoreCaption{grid-row:1}
-  .stage:has(#scorePanel:not([hidden])) #songArtist{grid-column:2;grid-row:2}
-}
 </style>
 <script src="xover/xo.js?v=c8b8dc8"></script>
 </head>
 <body><main>
-<div class="stage"><header id="playerHeader"><h1 id="songTitle">Biblioteca de piano</h1><div class="header-details" id="headerDetails"><div id="pitchLabels"><span data-clef="right">Sol <b id="pitchRight">—</b></span><span data-clef="left">Fa <b id="pitchLeft">—</b></span></div><p id="scoreCaption">Carga una partitura para verla aquí.</p><p id="songArtist">Carga una canción desde un manifiesto Xover.</p><div class="readout" id="pianoReadout" aria-live="polite"><div id="pianoPosition"><small id="position">Acorde 1 de 89</small><div class="chord" id="chord">C</div></div><div class="piano-note-readout"><small class="left">Izquierda</small><div class="notes left" id="leftNotes"></div></div><div class="piano-note-readout"><small class="right">Derecha</small><div class="notes right" id="rightNotes"></div></div></div></div></header>
+<div class="stage"><header id="playerHeader"><div class="player-identity" id="playerIdentity"><h1 id="songTitle">Biblioteca de piano</h1><p id="songArtist">Carga una canción desde un manifiesto Xover.</p></div><div class="header-details" id="headerDetails"><p id="scoreCaption">Carga una partitura para verla aquí.</p><div id="pitchLabels"><span data-clef="right">Sol <b id="pitchRight">—</b></span><span data-clef="left">Fa <b id="pitchLeft">—</b></span></div><div class="readout" id="pianoReadout" aria-live="polite"><div id="pianoPosition"><small id="position">Acorde 1 de 89</small><div class="chord" id="chord">C</div></div><div class="piano-note-readout"><small class="left">Izquierda</small><div class="notes left" id="leftNotes"></div></div><div class="piano-note-readout"><small class="right">Derecha</small><div class="notes right" id="rightNotes"></div></div></div></div></header>
 <section id="pianoView">
 <div class="meta"><div id="nextChord">Siguiente: Bb</div><div class="beats" aria-label="Pulso"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="dot"></span></div></div>
 <div class="piano-scroll"><div class="instrument"><canvas id="roll" role="img" aria-label="Notas que descienden hacia las teclas: I para mano izquierda y D para mano derecha"></canvas><div class="keyboard" id="keyboard" aria-label="Teclado de piano interactivo"></div></div></div>
@@ -222,8 +218,9 @@ function updateHeaderVisibility() {
   $('pianoReadout').hidden = score || (!position && !showNotes);
   $('pianoPosition').hidden = !position;
   for (const item of document.querySelectorAll('.piano-note-readout')) item.hidden = !showNotes;
-  $('headerDetails').hidden = !fields.has('subtitle') && !position && !showNotes;
-  $('playerHeader').hidden = $('songTitle').hidden && $('headerDetails').hidden;
+  $('playerIdentity').hidden = $('songTitle').hidden && $('songArtist').hidden;
+  $('headerDetails').hidden = !position && !showNotes;
+  $('playerHeader').hidden = $('playerIdentity').hidden && $('headerDetails').hidden;
   $('toggleHeaderFields').textContent = fields.size ? 'Ocultar todo' : 'Mostrar todo';
 }
 
