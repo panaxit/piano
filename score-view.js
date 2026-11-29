@@ -96,40 +96,34 @@ function addMeasureTargets(surface, bars) {
   }
   return targets;
 }
-// Store system centres in content coordinates; scrolling does not change them.
+// Store system positions in paper coordinates, independent of scroll.
 let scoreSystems = [];
 let scoreLayoutDirty = true;
-let centeredSystem = null;
+let followingSystem = null;
 let lastScrollTarget = null;
 function setScoreSystems(systems) {
   scoreSystems = systems.filter(system => system.group);
   scoreLayoutDirty = true;
   lastScrollTarget = null;
-  if (!scoreSystems.length) centeredSystem = null;
+  if (!scoreSystems.length) followingSystem = null;
 }
 new ResizeObserver(() => { scoreLayoutDirty = true; })
   .observe(document.getElementById('scoreScroll'));
 
-function centerScoreSystem(beat) {
+function followScoreSystem(beat) {
   if (!scoreSystems.length) return;
   const viewport = document.getElementById('scoreScroll');
   const resized = scoreLayoutDirty;
   if (resized) {
     const staff = document.getElementById('staffView').getBoundingClientRect();
-    const halfHeight = viewport.clientHeight / 2;
     for (const system of scoreSystems) {
-      // Use the staff lines, whose geometry stays fixed as pitch labels appear.
-      const staves = system.group.querySelectorAll('.abcjs-staff');
-      const upper = (staves[0] || system.group).getBoundingClientRect();
-      const lower = (staves[staves.length - 1] || system.group).getBoundingClientRect();
-      system.center = (Math.min(upper.top, lower.top) + Math.max(upper.bottom, lower.bottom)) / 2 - staff.top;
+      // Measure the fixed hit area so sounding pitch labels cannot move the paper.
+      const bounds = (system.group.querySelector('.score-measure') || system.group).getBoundingClientRect();
+      system.scrollTop = Math.max(0, bounds.top - staff.top);
     }
-    const leading = Math.max(0, halfHeight - scoreSystems[0].center);
-    const last = scoreSystems[scoreSystems.length - 1];
-    const trailing = Math.max(0, halfHeight - (staff.height - last.center));
-    viewport.style.setProperty('--score-leading', leading + 'px');
-    viewport.style.setProperty('--score-trailing', trailing + 'px');
-    for (const system of scoreSystems) system.scrollTop = leading + system.center - halfHeight;
+    const last = scoreSystems.at(-1);
+    const trailing = Math.max(0, viewport.clientHeight + last.scrollTop - staff.height);
+    viewport.style.setProperty('--score-trailing', Math.ceil(trailing) + 'px');
     scoreLayoutDirty = false;
   }
   // Find the line under the playhead, including rests and backwards seeks.
@@ -155,14 +149,14 @@ function centerScoreSystem(beat) {
   if (rounded !== lastScrollTarget || resized || (playing && Math.abs(viewport.scrollTop - rounded) > 1)) {
     // Playback supplies a new position each frame. Only paused navigation
     // needs the browser's own scrolling animation.
-    const smooth = !playing && centeredSystem && !resized && !reducedMotion.matches;
+    const smooth = !playing && followingSystem && !resized && !reducedMotion.matches;
     viewport.scrollTo({top:rounded, behavior:smooth ? 'smooth' : 'instant'});
     lastScrollTarget = rounded;
   }
-  centeredSystem = system;
+  followingSystem = system;
 }
 function highlightScore(beat) {
-  centerScoreSystem(beat);
+  followScoreSystem(beat);
   const labels = {right:'—', left:'—'};
   for (const note of scoreNotes) {
     const active = playing && beat >= note.start && beat < note.end;
@@ -289,7 +283,7 @@ function preparePage(layout, row) {
       }
       $('staffView').replaceChildren(paper);
       setScoreSystems(systems);
-      centerScoreSystem(Math.min(total, current()));
+      followScoreSystem(Math.min(total, current()));
       layout.mounted = true;
     }
     setScoreLoading(layout.pages.size, layout.rows.length);
@@ -352,6 +346,33 @@ function queuePausedLayout(layout) {
   });
 }
 
+let repeatPreview = null;
+function showRepeatPreview(layout) {
+  const repeat = playing ? loopRange : null;
+  if (repeatPreview?.phrase === repeat && repeatPreview?.layout === layout) return;
+  if (repeatPreview) {
+    repeatPreview.element.remove();
+    repeatPreview = null;
+    scoreLayoutDirty = true;
+  }
+  if (!repeat || !layout.pages.has(repeat.row)) return;
+  const source = layout.pages.get(repeat.row).surface;
+  const element = document.createElement('div');
+  element.className = 'score-repeat-preview';
+  element.inert = true;
+  element.setAttribute('aria-hidden', 'true');
+  const caption = document.createElement('p');
+  caption.textContent = 'Repetición · ' + repeat.label;
+  const copy = source.cloneNode(true);
+  for (const annotation of copy.querySelectorAll('.score-pitch-label')) annotation.remove();
+  for (const note of copy.querySelectorAll('.sounding-left,.sounding-right'))
+    note.classList.remove('sounding-left','sounding-right');
+  for (const target of copy.querySelectorAll('.score-measure')) target.remove();
+  element.append(caption, copy);
+  source.after(element);
+  repeatPreview = {layout, phrase:repeat, element};
+  scoreLayoutDirty = true;
+}
 function displayScore(index, beat=current()) {
   if ($('scorePanel').hidden || !chords.length) return;
   const layout = currentLayout();
@@ -373,6 +394,7 @@ function displayScore(index, beat=current()) {
     $('scoreCaption').textContent = phrases[row].label;
     scoreNotes = layout.pages.get(row).notes;
   }
+  showRepeatPreview(layout);
   markStaffMeasure(layout.pages.get(row).targets.get(chords[index]));
   highlightScore(beat);
 }
