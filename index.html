@@ -108,7 +108,7 @@ dialog h2{font-size:1.1rem;margin:0}.sequence{display:grid;grid-template-columns
 .stage:has(#scorePanel:not([hidden])) .header-details {
   display:grid;
   flex:0 0 clamp(30rem,60vw,58rem);
-  grid-template-columns:minmax(0,1fr) minmax(8rem,16rem) minmax(7rem,9rem);
+  grid-template-columns:minmax(0,1fr) minmax(7rem,9rem) minmax(8rem,16rem);
   column-gap:.85rem;
 }
 .header-details #scoreCaption {
@@ -122,10 +122,10 @@ dialog h2{font-size:1.1rem;margin:0}.sequence{display:grid;grid-template-columns
 #pitchLabels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.3rem .65rem}
 #pitchLabels span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #pitchLabels [data-clef=left]{grid-column:2}
-.score-measure{fill:transparent;cursor:pointer}
-.score-measure[aria-current=true]{fill:#28796312}
-@media(hover:hover){.score-measure:hover{fill:#28796320}}
-.score-measure:focus-visible{stroke:#287963;stroke-width:2;outline:none}
+.score-measure{fill:none;stroke:none;outline:none;pointer-events:all;cursor:pointer}
+.score-measure.is-picked{fill:rgb(40 121 99 / 7%)}
+@media(hover:hover){.score-measure:hover{fill:rgb(40 121 99 / 5%)}}
+.score-measure:focus-visible{stroke:#4b826e;stroke-width:1;vector-effect:non-scaling-stroke}
 @media(max-width:760px) {
   .stage:has(#scorePanel:not([hidden])) h1 {flex-basis:100%}
   .stage:has(#scorePanel:not([hidden])) .header-details {
@@ -143,7 +143,7 @@ dialog h2{font-size:1.1rem;margin:0}.sequence{display:grid;grid-template-columns
 <script src="xover/xo.js?v=c8b8dc8"></script>
 </head>
 <body><main>
-<div class="stage"><header><h1 id="songTitle">Biblioteca de piano</h1><div class="header-details"><div id="pitchLabels"><span data-clef="right">Sol <b id="pitchRight">—</b></span><span data-clef="left">Fa <b id="pitchLeft">—</b></span></div><p id="songArtist">Carga una canción desde un manifiesto Xover.</p><p id="scoreCaption">Carga una partitura para verla aquí.</p><div class="readout" aria-live="polite"><div><small id="position">Acorde 1 de 89</small><div class="chord" id="chord">C</div></div><div><small class="left">Izquierda</small><div class="notes left" id="leftNotes"></div></div><div><small class="right">Derecha</small><div class="notes right" id="rightNotes"></div></div></div></div></header>
+<div class="stage"><header><h1 id="songTitle">Biblioteca de piano</h1><div class="header-details"><div id="pitchLabels"><span data-clef="right">Sol <b id="pitchRight">—</b></span><span data-clef="left">Fa <b id="pitchLeft">—</b></span></div><p id="scoreCaption">Carga una partitura para verla aquí.</p><p id="songArtist">Carga una canción desde un manifiesto Xover.</p><div class="readout" aria-live="polite"><div><small id="position">Acorde 1 de 89</small><div class="chord" id="chord">C</div></div><div><small class="left">Izquierda</small><div class="notes left" id="leftNotes"></div></div><div><small class="right">Derecha</small><div class="notes right" id="rightNotes"></div></div></div></div></header>
 <section id="pianoView">
 <div class="meta"><div id="nextChord">Siguiente: Bb</div><div class="beats" aria-label="Pulso"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="dot"></span></div></div>
 <div class="piano-scroll"><div class="instrument"><canvas id="roll" role="img" aria-label="Notas que descienden hacia las teclas: I para mano izquierda y D para mano derecha"></canvas><div class="keyboard" id="keyboard" aria-label="Teclado de piano interactivo"></div></div></div>
@@ -176,7 +176,7 @@ dialog h2{font-size:1.1rem;margin:0}.sequence{display:grid;grid-template-columns
 <dialog id="allBars" aria-labelledby="allTitle"><form method="dialog"><h2 id="allTitle">Recorrido completo</h2><button>Cerrar</button></form><div id="sequence" class="sequence"></div></dialog>
 </main>
 <script src="abcjs.js"></script>
-<script src="score-view.js?v=follow-top1"></script>
+<script src="score-view.js?v=subtle-hit1"></script>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);

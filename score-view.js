@@ -43,7 +43,8 @@ function staffBar(bar, hand, segments) {
 }
 let scoreViewKey='';
 let scoreNotes = [];
-let selectedMeasure = null;
+let activeMeasure = null;
+let pickedMeasure = null;
 
 const staffView = document.getElementById('staffView');
 function selectStaffMeasure(event) {
@@ -52,16 +53,23 @@ function selectStaffMeasure(event) {
   if (event.type === 'keydown' && event.key !== 'Enter' && event.key !== ' ') return;
   if (event.type === 'click' && event.button !== 0) return;
   event.preventDefault();
+  pickedMeasure?.classList.remove('is-picked');
+  pickedMeasure = target;
+  target.classList.add('is-picked');
   go(Number(target.dataset.beat));
 }
 staffView.addEventListener('click', selectStaffMeasure);
 staffView.addEventListener('keydown', selectStaffMeasure);
 
 function markStaffMeasure(measure) {
-  if (measure === selectedMeasure) return;
-  selectedMeasure?.removeAttribute('aria-current');
+  if (pickedMeasure && pickedMeasure !== measure) {
+    pickedMeasure.classList.remove('is-picked');
+    pickedMeasure = null;
+  }
+  if (measure === activeMeasure) return;
+  activeMeasure?.removeAttribute('aria-current');
   measure?.setAttribute('aria-current', 'true');
-  selectedMeasure = measure;
+  activeMeasure = measure;
 }
 
 function addMeasureTargets(surface, bars) {
