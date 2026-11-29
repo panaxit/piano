@@ -43,8 +43,73 @@ function staffBar(bar, hand, segments) {
 }
 let scoreViewKey='';
 let scoreNotes = [];
-let visibleSystem = null;
+// Store system centres in content coordinates; scrolling does not change them.
+let scoreSystems = [];
+let scoreLayoutDirty = true;
+let centeredSystem = null;
+let lastScrollTarget = null;
+function setScoreSystems(systems) {
+  scoreSystems = systems.filter(system => system.group);
+  scoreLayoutDirty = true;
+  lastScrollTarget = null;
+  if (!scoreSystems.length) centeredSystem = null;
+}
+new ResizeObserver(() => { scoreLayoutDirty = true; })
+  .observe(document.getElementById('scoreScroll'));
+
+function centerScoreSystem(beat) {
+  if (!scoreSystems.length) return;
+  const viewport = document.getElementById('scoreScroll');
+  const resized = scoreLayoutDirty;
+  if (resized) {
+    const staff = document.getElementById('staffView').getBoundingClientRect();
+    const halfHeight = viewport.clientHeight / 2;
+    for (const system of scoreSystems) {
+      // Use the staff lines, whose geometry stays fixed as pitch labels appear.
+      const staves = system.group.querySelectorAll('.abcjs-staff');
+      const upper = (staves[0] || system.group).getBoundingClientRect();
+      const lower = (staves[staves.length - 1] || system.group).getBoundingClientRect();
+      system.center = (Math.min(upper.top, lower.top) + Math.max(upper.bottom, lower.bottom)) / 2 - staff.top;
+    }
+    const leading = Math.max(0, halfHeight - scoreSystems[0].center);
+    const last = scoreSystems[scoreSystems.length - 1];
+    const trailing = Math.max(0, halfHeight - (staff.height - last.center));
+    viewport.style.setProperty('--score-leading', leading + 'px');
+    viewport.style.setProperty('--score-trailing', trailing + 'px');
+    for (const system of scoreSystems) system.scrollTop = leading + system.center - halfHeight;
+    scoreLayoutDirty = false;
+  }
+  // Find the line under the playhead, including rests and backwards seeks.
+  let index = 0, end = scoreSystems.length;
+  while (index + 1 < end) {
+    const mid = Math.floor((index + end) / 2);
+    if (scoreSystems[mid].start <= beat) index = mid;
+    else end = mid;
+  }
+  const system = scoreSystems[index], next = scoreSystems[index + 1];
+  let target = system.scrollTop;
+  if (playing && next && !reducedMotion.matches) {
+    const transition = Math.min(bpm / 60 * .25, (next.start - system.start) / 2);
+    const remaining = next.start - beat;
+    if (transition > 0 && remaining < transition &&
+        (!$('repeatPhrase').checked || next.start < phraseAt(beat).end)) {
+      const progress = 1 - remaining / transition;
+      const ease = progress * progress * (3 - 2 * progress);
+      target += (next.scrollTop - target) * ease;
+    }
+  }
+  const rounded = Math.round(target);
+  if (rounded !== lastScrollTarget || resized) {
+    // Playback supplies a new position each frame. Only paused navigation
+    // needs the browser's own scrolling animation.
+    const smooth = !playing && centeredSystem && !resized && !reducedMotion.matches;
+    viewport.scrollTo({top:rounded, behavior:smooth ? 'smooth' : 'instant'});
+    lastScrollTarget = rounded;
+  }
+  centeredSystem = system;
+}
 function highlightScore(beat) {
+  centerScoreSystem(beat);
   const labels = {right:'—', left:'—'};
   for (const note of scoreNotes) {
     const active = playing && beat >= note.start && beat < note.end;
@@ -52,18 +117,6 @@ function highlightScore(beat) {
     if (active && showLabel) labels[note.hand] = note.label;
     if (active === note.active) continue;
     note.active = active;
-    if (active && note.system !== visibleSystem) {
-      visibleSystem = note.system;
-      const viewport = $('scoreScroll');
-      const bounds = viewport.getBoundingClientRect();
-      const noteBounds = note.group.getBoundingClientRect();
-      if (noteBounds.bottom > bounds.bottom - 20 || noteBounds.top < bounds.top + 20) {
-        viewport.scrollTo({
-          top: viewport.scrollTop + noteBounds.top - bounds.top - viewport.clientHeight / 2,
-          behavior: reducedMotion.matches ? 'instant' : 'smooth'
-        });
-      }
-    }
     note.group.classList.toggle('sounding-' + note.hand, active);
     if (!active) {
       note.annotation?.remove();
@@ -85,48 +138,193 @@ function highlightScore(beat) {
     if (output.textContent !== labels[hand]) output.textContent = labels[hand];
   }
 }
-function displayScore(index, beat=current()) {
-  const panel=document.getElementById('scorePanel');
-  if (panel.hidden || !chords.length) return;
-  const row = chords[index].row;
-  const width = Math.max(240, $('staffView').clientWidth - 30);
-  const key = [row, width, transpose, $('hands').value].join('/');
-  if (scoreViewKey === key) { highlightScore(beat); return; }
-  scoreViewKey = key;
-  const bars = chords.filter(bar => bar.row === row);
-  const next = chords[chords.indexOf(bars[bars.length - 1]) + 1];
+// Measure each phrase offscreen at the width it will occupy in the continuous score.
+function engravePhrase(bars, width) {
   const hands = ['right','left'].filter(handEnabled);
-  function render(visible) {
-    const segments = {left:[], right:[]};
-    const abc = ['X:1', 'M:' + (songMeta.meter || '4/4'), 'L:1/8',
-      hands.length === 2 ? '%%score {right left}' : '', 'K:C',
-      ...hands.flatMap(hand => ['V:' + hand + ' clef=' + (hand === 'left' ? 'bass' : 'treble'),
-        visible.map(bar => staffBar(bar, hand, segments[hand])).join(' ')])].join('\n');
-    const [tune] = ABCJS.renderAbc('staffView', abc, {add_classes:true, responsive:'resize',
+  const segments = {left:[], right:[]};
+  const abc = ['X:1', 'M:' + (songMeta.meter || '4/4'), 'L:1/8',
+    hands.length === 2 ? '%%score {right left}' : '', 'K:C',
+    ...hands.flatMap(hand => ['V:' + hand + ' clef=' + (hand === 'left' ? 'bass' : 'treble'),
+      bars.map(bar => staffBar(bar, hand, segments[hand])).join(' ')])].join('\n');
+  const surface = document.createElement('div');
+  const staging = document.createElement('div');
+  staging.style.cssText = 'position:fixed;left:-100000px;top:0;visibility:hidden;pointer-events:none;width:' + (width + 30) + 'px';
+  staging.append(surface);
+  document.body.append(staging);
+  let tune;
+  try {
+    [tune] = ABCJS.renderAbc(surface, abc, {add_classes:true, responsive:'resize',
       staffwidth:width, wrap:{minSpacing:1.6}, paddingtop:8, paddingbottom:8});
-    return {segments, systems:tune.lines.filter(line => line.staff)};
+  } finally {
+    staging.remove();
+    surface.remove();
   }
-  let result = render(bars);
-  let preview = false;
-  if (next) {
-    const candidate = render([...bars, next]);
-    preview = candidate.systems.length === result.systems.length;
-    result = preview ? candidate : render(bars);
-  }
-  $('scoreCaption').textContent = phrases[row].label + (preview ? ' · Anticipo: ' + chordLabel(next.c) : '');
-  const segments = result.segments;
-  visibleSystem = null;
-  $('scoreScroll').scrollTop = 0;
-  scoreNotes = [];
+  const notes = [];
   hands.forEach((hand, voice) => {
-    const groups = $('staffView').querySelectorAll('.abcjs-note.abcjs-v' + voice);
+    const groups = surface.querySelectorAll('.abcjs-note.abcjs-v' + voice);
     segments[hand].forEach((segment, i) => {
       const group = groups[i];
       if (group) {
         const system = [...group.classList].find(name => /^abcjs-l\d+$/.test(name));
-        scoreNotes.push({...segment, group, system, active:false});
+        notes.push({...segment, group, system, active:false});
       }
     });
   });
+  let barIndex = 0;
+  const systems = tune.lines.filter(line => line.staff).map((line, index) => {
+    const start = bars[Math.min(barIndex, bars.length - 1)].start;
+    barIndex += line.staff[0].voices[0].filter(el => el.el_type === 'bar').length;
+    return {id:'abcjs-l' + index, start};
+  });
+  return {surface, notes, systems};
+}
+
+function phraseLayout(row, width) {
+  const page = engravePhrase(chords.filter(bar => bar.row === row), width);
+  page.surface.classList.add('score-page');
+  page.surface.dataset.row = row;
+  for (const system of page.systems)
+    system.group = page.surface.querySelector('.abcjs-staff-wrapper.' + system.id);
+  return page;
+}
+
+// A layout is valid for exactly one piece, note configuration and staff width.
+let scoreLayout = null;
+let preparingScore = null;
+let backgroundLayout = null;
+
+function currentLayout() {
+  const width = Math.max(240, $('staffView').clientWidth - 30);
+  if (!scoreLayout || scoreLayout.events !== events || scoreLayout.width !== width) {
+    const rows = [...new Set(chords.map(chord => chord.row))];
+    scoreLayout = {width, events, rows, index:new Map(rows.map((row, i) => [row, i])),
+      pages:new Map(), preparedTail:rows.length, first:-1, last:-1};
+    $('staffView').replaceChildren();
+    scoreNotes = [];
+    setScoreSystems([]);
+    scoreViewKey = '';
+  }
+  return scoreLayout;
+}
+
+function rowsToPlay(layout, index) {
+  const at = layout.index.get(chords[index].row);
+  const first = Math.max(0, at - 1);
+  const end = $('repeatPhrase').checked ? at + 2 : layout.rows.length;
+  return layout.rows.slice(first, end);
+}
+
+function mountScorePages(layout, row) {
+  const host = $('staffView');
+  const at = layout.index.get(row);
+  if (at === undefined || !layout.pages.has(row)) return;
+  let first = at, last = at;
+  while (first > 0 && layout.pages.has(layout.rows[first - 1])) first--;
+  while (last + 1 < layout.rows.length && layout.pages.has(layout.rows[last + 1])) last++;
+  if (first === layout.first && last === layout.last) return;
+
+  // A seek to an isolated page can precede layout of the intervening phrases.
+  // During ordinary playback we only extend the same continuous strip of paper.
+  if (layout.first < first || layout.last > last) {
+    host.replaceChildren();
+    layout.first = at;
+    layout.last = at - 1;
+  }
+  for (let i = layout.first - 1; i >= first; i--) host.prepend(layout.pages.get(layout.rows[i]).surface);
+  for (let i = layout.last + 1; i <= last; i++) host.append(layout.pages.get(layout.rows[i]).surface);
+  layout.first = first;
+  layout.last = last;
+  const systems = layout.rows.slice(first, last + 1).flatMap(r => layout.pages.get(r).systems);
+  setScoreSystems(systems);
+  centerScoreSystem(Math.min(total, current()));
+}
+
+function preparePage(layout, row, activeRow) {
+  if (!layout.pages.has(row)) {
+    layout.pages.set(row, phraseLayout(row, layout.width));
+    while (layout.preparedTail > 0 && layout.pages.has(layout.rows[layout.preparedTail - 1]))
+      layout.preparedTail--;
+    mountScorePages(layout, activeRow);
+  } else {
+    const at = layout.index.get(activeRow);
+    if (at < layout.first || at > layout.last) mountScorePages(layout, activeRow);
+  }
+  return layout.pages.get(row);
+}
+
+function scorePlaybackReady(index) {
+  if ($('scorePanel').hidden || !chords[index]) return false;
+  const layout = currentLayout();
+  const first = Math.max(0, layout.index.get(chords[index].row) - 1);
+  if (layout.preparedTail <= first) return true;
+  return $('repeatPhrase').checked && rowsToPlay(layout, index).every(row => layout.pages.has(row));
+}
+
+function yieldForScore() {
+  return new Promise(resolve => {
+    if (window.requestIdleCallback) requestIdleCallback(resolve, {timeout:150});
+    else setTimeout(resolve, 16);
+  });
+}
+
+async function prepareScorePlayback(index, stillWanted, onProgress) {
+  if (!chords[index] || $('scorePanel').hidden) return false;
+  const layout = currentLayout();
+  const activeRow = chords[index].row;
+  const rows = rowsToPlay(layout, index);
+  const job = {};
+  preparingScore = job;
+  const valid = () => preparingScore === job && stillWanted() &&
+    !$('scorePanel').hidden && currentLayout() === layout;
+  try {
+    let done = rows.filter(row => layout.pages.has(row)).length;
+    onProgress?.(done, rows.length);
+    for (const row of rows) {
+      if (layout.pages.has(row)) continue;
+      await yieldForScore();
+      if (!valid()) return false;
+      preparePage(layout, row, activeRow);
+      onProgress?.(++done, rows.length);
+    }
+    return valid();
+  } finally {
+    if (preparingScore === job) preparingScore = null;
+  }
+}
+
+function queuePausedLayout(layout, index) {
+  if (backgroundLayout || preparingScore || playing || scorePlaybackReady(index)) return;
+  const next = rowsToPlay(layout, index).find(row => !layout.pages.has(row));
+  if (next === undefined) return;
+  backgroundLayout = layout;
+  yieldForScore().then(() => {
+    backgroundLayout = null;
+    if (playing || preparingScore || $('scorePanel').hidden ||
+      currentLayout() !== layout || !chords.length || chords[indexAt(current())].row !== chords[index].row) return;
+    preparePage(layout, next, chords[index].row);
+    queuePausedLayout(layout, index);
+  });
+}
+
+function displayScore(index, beat=current()) {
+  if ($('scorePanel').hidden || !chords.length) return;
+  const layout = currentLayout();
+  const row = chords[index].row;
+  const key = row + '/' + layout.width;
+  if (scoreViewKey !== key) {
+    if (!layout.pages.has(row) && playing) schedule();
+    const page = preparePage(layout, row, row);
+    for (const note of scoreNotes) {
+      if (!note.active) continue;
+      note.active = false;
+      note.group.classList.remove('sounding-' + note.hand);
+      note.annotation?.remove();
+      note.annotation = null;
+    }
+    scoreViewKey = key;
+    $('scoreCaption').textContent = phrases[row].label;
+    scoreNotes = page.notes;
+  }
   highlightScore(beat);
+  if (!playing) queuePausedLayout(layout, index);
 }
