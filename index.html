@@ -4,6 +4,19 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Biblioteca de piano</title>
 <style>
+.key.black::before{
+  content:attr(data-accidental);
+  position:absolute;
+  top:.32rem;
+  inset-inline:0;
+  text-align:center;
+  font-size:clamp(9px,1.1vw,12px);
+  line-height:1;
+  font-weight:750;
+  pointer-events:none;
+}
+.key.black:is(.lit-left,.lit-right){box-shadow:inset 0 0 0 2px #14241b}
+
 :root{color-scheme:dark;--bg:#101614;--panel:#19211e;--line:#34403b;--muted:#b3c0b9;--text:#f0f4ef;--left:#f3b66c;--right:#95dfbd}
 *{box-sizing:border-box}
 html,body{height:100%;overflow:hidden}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.35 system-ui,sans-serif}
@@ -35,7 +48,7 @@ canvas{display:block;width:100%;height:100%;min-height:0}
 .left{color:var(--left)}.right{color:var(--right)}
 .readout{position:absolute;right:1rem;top:.8rem;z-index:2;display:flex;align-items:center;gap:.8rem;max-width:45%;border-radius:7px;background:#101914dd;padding:.4rem .7rem;pointer-events:none;font-size:.82rem}
 .readout small{font-size:.7rem;color:var(--muted)}.chord{font-weight:600}.notes{font-variant-numeric:tabular-nums}
-#pianoView .meta{position:absolute;right:.6rem;bottom:22%;display:flex;align-items:center;gap:.4rem;background:#101914ba;border-radius:5px;font-size:.74rem;padding:.25rem .45rem;color:var(--muted)}
+#pianoView .meta{position:absolute;z-index:1;pointer-events:none;right:.6rem;bottom:22%;display:flex;align-items:center;gap:.4rem;background:#101914ba;border-radius:5px;font-size:.74rem;padding:.25rem .45rem;color:var(--muted)}
 .beats{display:flex;gap:3px}.dot{width:6px;height:6px;border-radius:50%;background:#56665e}.dot.on{background:var(--right)}
 .stage:has(#pianoView:not([hidden])) header{max-width:50%}
 #scorePanel{background:#f7f6ef;color:#20241f;padding:4.8rem clamp(.5rem,2vw,1.8rem) .5rem;display:flex;flex-direction:column}
@@ -153,7 +166,7 @@ dialog h2{font-size:1.1rem;margin:0}.sequence{display:grid;grid-template-columns
 <div class="stage"><header id="playerHeader"><div class="player-identity" id="playerIdentity"><h1 id="songTitle">Biblioteca de piano</h1><p id="songArtist">Carga una canción desde un manifiesto Xover.</p></div><div class="header-details" id="headerDetails"><p id="scoreCaption">Carga una partitura para verla aquí.</p><div id="pitchLabels"><span data-clef="right">Sol <b id="pitchRight">—</b></span><span data-clef="left">Fa <b id="pitchLeft">—</b></span></div><div class="readout" id="pianoReadout" aria-live="polite"><div id="pianoPosition"><small id="position">Acorde 1 de 89</small><div class="chord" id="chord">C</div></div><div class="piano-note-readout"><small class="left">Izquierda</small><div class="notes left" id="leftNotes"></div></div><div class="piano-note-readout"><small class="right">Derecha</small><div class="notes right" id="rightNotes"></div></div></div></div></header>
 <section id="pianoView">
 <div class="meta"><div id="nextChord">Siguiente: Bb</div><div class="beats" aria-label="Pulso"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="dot"></span></div></div>
-<div class="piano-scroll"><div class="instrument"><canvas id="roll" role="img" aria-label="Notas que descienden hacia las teclas: I para mano izquierda y D para mano derecha"></canvas><div class="keyboard" id="keyboard" aria-label="Teclado de piano interactivo"></div></div></div>
+<div class="piano-scroll"><div class="instrument"><canvas id="roll" role="img" aria-label="Notas que descienden hacia las teclas. Naranja para la mano izquierda y verde para la derecha. Las notas de tecla negra llevan un sostenido o un bemol."></canvas><div class="keyboard" id="keyboard" aria-label="Teclado de piano interactivo"></div></div></div>
 </section>
 <section id="scorePanel" hidden><div id="paperProgress" role="status" hidden></div><div id="scoreScroll"><div id="staffView"></div></div></section>
 </div>
@@ -253,6 +266,7 @@ staffNames.addEventListener('change', () => {
 const roots={C:48,D:50,Eb:51,F:41,G:43,Ab:44,A:45,Bb:46,B:47,'C#':49,'F#':42,E:40};
 const names=['Do','Do♯','Re','Mi♭','Mi','Fa','Fa♯','Sol','La♭','La','Si♭','Si'];
 const noteName=n=>names[n%12]+(Math.floor(n/12)-1);
+const accidentals = names.map(name => name.match(/[♯♭]/)?.[0] || '');
 const chordLabel=c=>c.replace('b','♭').replace('#','♯');
 let chords=[],phrases=[],melody=[],total=0,songMeta={title:'Biblioteca de piano',artist:'Carga una canción desde un manifiesto Xover.'};
 function prepareSong(data,meta={},notes=[]){chords=[];phrases=[];melody=notes;total=0;data.forEach((phrase,row)=>{const start=total;phrase.chords.forEach(spec=>{const d=+spec.beats,hits=spec.hits??null;if((!meta.score&&!Number.isFinite(voicing(spec.symbol).left))||!Number.isFinite(d)||d<=0||(hits!==null&&(!Number.isInteger(hits)||hits<1)))throw Error('Hay un acorde, duración o cantidad de golpes no válidos en el XML.');chords.push({c:spec.symbol,d,start:total,row,hits});total+=d;});phrases.push({id:phrase.id||`frase-${row+1}`,label:phrase.label||`Frase ${row+1}`,start,end:total,row});});if(!chords.length)throw Error('El XML no contiene acordes.');songMeta={...songMeta,...meta};$('songTitle').textContent=songMeta.title||'Canción sin título';$('songArtist').textContent=songMeta.artist||'Acompañamiento para piano';}
@@ -286,7 +300,33 @@ function indexAt(b){let i=chords.findIndex(ch=>b<ch.start+ch.d-.00001);return i<
 function phraseAt(b){let i=phrases.findIndex(phrase=>b<phrase.end-.00001);return i<0?phrases[phrases.length-1]:phrases[i];}
 function syncQueue(){nextEvent=firstEventAt(pos-.00001);queuedCycles=0;}
 let playbackRequest = 0, preparing = false;
-function pause(){playbackRequest++;preparing=false;if(playing)pos=Math.min(total,current());playing=false;clearInterval(timer);stopVoices();$('play').textContent='▶';$('play').setAttribute('aria-label','Reproducir');$('status').textContent='En pausa';}
+let screenLock = null;
+
+async function keepScreenAwake() {
+  if (!playing || !navigator.wakeLock || document.hidden) return;
+  const request = playbackRequest;
+  try {
+    const lock = await navigator.wakeLock.request('screen');
+    if (!playing || request !== playbackRequest || document.hidden) {
+      await lock.release();
+      return;
+    }
+    screenLock = lock;
+    lock.addEventListener('release', () => {
+      if (screenLock === lock) screenLock = null;
+    }, {once:true});
+  } catch {
+    // Playback can continue if the browser or operating system denies the lock.
+  }
+}
+
+function releaseScreenLock() {
+  const lock = screenLock;
+  screenLock = null;
+  lock?.release().catch(() => {});
+}
+
+function pause(){playbackRequest++;preparing=false;if(playing)pos=Math.min(total,current());playing=false;clearInterval(timer);releaseScreenLock();stopVoices();$('play').textContent='▶';$('play').setAttribute('aria-label','Reproducir');$('status').textContent='En pausa';}
 async function start() {
   if (!chords.length || playing || preparing) return;
   if (pos >= total) pos = 0;
@@ -312,6 +352,7 @@ async function start() {
     $('status').textContent = 'Tocando';
     timer = setInterval(schedule,25);
     schedule();
+    keepScreenAwake();
   } catch (error) {
     if (!wanted()) return;
     pause();
@@ -364,8 +405,7 @@ function rebuildKeyboard() {
   }
   const middle = (lowest + highest) / 2;
   const halfSpan = Math.max(12, (highest - lowest) / 2 + 2);
-  const blackNotes = [1, 3, 6, 8, 10];
-  const isBlack = pitch => blackNotes.includes(pitch % 12);
+  const isBlack = pitch => Boolean(accidentals[pitch % 12]);
   let lo = Math.max(0, Math.floor(middle - halfSpan));
   let hi = Math.min(127, Math.ceil(middle + halfSpan));
   if (isBlack(lo)) lo--;
@@ -380,12 +420,14 @@ function rebuildKeyboard() {
   geometry.clear();
   let whitesPlaced = 0;
   for (let n = lo; n <= hi; n++) {
-    const black = isBlack(n);
+    const accidental = accidentals[n % 12];
+    const black = Boolean(accidental);
     const x = (whitesPlaced - (black ? .31 : 0)) * whiteWidth;
     const width = (black ? .62 : 1) * whiteWidth;
     const key = document.createElement('button');
     key.type = 'button';
     key.className = 'key ' + (black ? 'black' : 'white');
+    if (black) key.dataset.accidental = accidental;
     if (n % 12 === 0) key.classList.add('octave-start');
     key.style.left = x + '%';
     key.style.width = width + '%';
@@ -403,7 +445,7 @@ function rebuildKeyboard() {
     });
     fragment.append(key);
     keys.set(n, key);
-    geometry.set(n, {x, w:width});
+    geometry.set(n, {x, width, accidental});
     if (!black) whitesPlaced++;
   }
   $('keyboard').replaceChildren(fragment);
@@ -563,8 +605,83 @@ function update(b){if(!chords.length){$('position').textContent='Sin partitura';
  keys.forEach((key,n)=>{key.classList.toggle('lit-left',active.get(n)==='left');key.classList.toggle('lit-right',active.get(n)==='right');});draw(b);
 }
 const canvas=$('roll'),pen=canvas.getContext('2d');let cw=0,chh=0;
-function draw(b){if($('pianoView').hidden)return;const w=canvas.clientWidth,h=canvas.clientHeight,dpr=window.devicePixelRatio||1;if(cw!==w||chh!==h){cw=w;chh=h;canvas.width=w*dpr;canvas.height=h*dpr;}pen.setTransform(dpr,0,0,dpr,0,0);pen.clearRect(0,0,w,h);const horizon=6,scale=h/horizon;pen.strokeStyle='#26382e';pen.lineWidth=1;geometry.forEach((g,n)=>{if(n%12===0){pen.beginPath();pen.moveTo(g.x*w/100,0);pen.lineTo(g.x*w/100,h);pen.stroke();}});for(let beat=Math.ceil(b);beat<b+horizon;beat++){const y=h-(beat-b)*scale;pen.beginPath();pen.moveTo(0,y);pen.lineTo(w,y);pen.stroke();}
- for(let j=firstEventAt(b-longestNote);j<events.length;j++){const e=events[j];if(e.b>b+horizon)break;if(e.b+e.d<b)continue;const g=geometry.get(e.n);if(!g)continue;const x=g.x*w/100+2,bottom=h-(e.b-b)*scale,top=Math.max(0,bottom-e.d*scale),height=Math.min(h,bottom)-top;if(height<=0)continue;pen.fillStyle=e.hand==='left'?'#efb365':'#8fdabb';pen.globalAlpha=e.b<=b?.95:.7;pen.fillRect(x,top,Math.max(3,g.w*w/100-4),Math.max(2,height-2));if(height>17){pen.globalAlpha=1;pen.fillStyle='#14241b';pen.font='bold 10px system-ui';pen.textAlign='center';pen.fillText(e.hand==='left'?'I':'D',x+(g.w*w/100-4)/2,top+13);}}pen.globalAlpha=1;
+function drawFallingNote(event, key, beat, width, height, pixelsPerBeat) {
+  const center = (key.x + key.width / 2) * width / 100;
+  const blockWidth = Math.max(3, key.width * width / 100 - (key.accidental ? 1 : 4));
+  const x = center - blockWidth / 2;
+  const bottom = height - (event.b - beat) * pixelsPerBeat;
+  const top = Math.max(0, bottom - event.d * pixelsPerBeat);
+  const visibleHeight = Math.min(height, bottom) - top;
+  if (visibleHeight <= 0) return;
+
+  const blockHeight = Math.max(2, visibleHeight - 2);
+  pen.fillStyle = event.hand === 'left' ? '#efb365' : '#8fdabb';
+  pen.globalAlpha = event.b <= beat || key.accidental ? .98 : .72;
+  pen.fillRect(x, top, blockWidth, blockHeight);
+
+  pen.globalAlpha = 1;
+  if (key.accidental && blockWidth >= 5 && blockHeight >= 4) {
+    pen.strokeStyle = '#20372e';
+    pen.lineWidth = 1.5;
+    pen.strokeRect(x + .75, top + .75, blockWidth - 1.5, blockHeight - 1.5);
+  }
+  if (key.accidental && blockHeight >= 13 && blockWidth >= 8) {
+    pen.fillStyle = '#14241b';
+    pen.font = 'bold 12px system-ui';
+    pen.textAlign = 'center';
+    pen.textBaseline = 'middle';
+    pen.fillText(key.accidental, center, top + Math.min(blockHeight / 2, 10), blockWidth - 1);
+  }
+}
+function draw(beat) {
+  if ($('pianoView').hidden) return;
+  const width = canvas.clientWidth, height = canvas.clientHeight;
+  const dpr = window.devicePixelRatio || 1;
+  if (cw !== width || chh !== height) {
+    cw = width;
+    chh = height;
+    canvas.width = width * dpr;
+    canvas.height = height * dpr;
+  }
+  pen.setTransform(dpr, 0, 0, dpr, 0, 0);
+  pen.clearRect(0, 0, width, height);
+  const horizon = 6;
+  const pixelsPerBeat = height / horizon;
+
+  for (const [pitch, key] of geometry) {
+    const x = key.x * width / 100;
+    if (key.accidental) {
+      pen.fillStyle = '#25352e';
+      pen.fillRect(x, 0, key.width * width / 100, height);
+    } else if (pitch % 12 === 0) {
+      pen.fillStyle = '#344a40';
+      pen.fillRect(x, 0, 1, height);
+    }
+  }
+  pen.strokeStyle = '#344a40';
+  pen.lineWidth = 1;
+  for (let pulse = Math.ceil(beat); pulse < beat + horizon; pulse++) {
+    const y = height - (pulse - beat) * pixelsPerBeat;
+    pen.beginPath();
+    pen.moveTo(0, y);
+    pen.lineTo(width, y);
+    pen.stroke();
+  }
+
+  const alteredNotes = [];
+  for (let i = firstEventAt(beat - longestNote); i < events.length; i++) {
+    const event = events[i];
+    if (event.b > beat + horizon) break;
+    if (event.b + event.d <= beat) continue;
+    const key = geometry.get(event.n);
+    if (!key) continue;
+    if (key.accidental) alteredNotes.push(event);
+    else drawFallingNote(event, key, beat, width, height, pixelsPerBeat);
+  }
+  // A black key overlaps its neighbours. Paint its block on top, as on the keyboard.
+  for (const event of alteredNotes) {
+    drawFallingNote(event, geometry.get(event.n), beat, width, height, pixelsPerBeat);
+  }
 }
 $('play').addEventListener('click',()=>(playing||preparing)?pause():start());$('reset').addEventListener('click',()=>{pause();go(0);$('status').textContent=chords.length?'Listo para tocar':'Carga un manifiesto y elige una partitura';});$('prev').addEventListener('click',()=>{if(chords.length)go(chords[Math.max(0,indexAt(current())-1)].start);});$('next').addEventListener('click',()=>{if(chords.length)go(chords[Math.min(chords.length-1,indexAt(current())+1)].start);});$('seek').max=total;$('seek').addEventListener('input',e=>go(+e.target.value));
 function settings(change){const resume=playing||preparing;if(resume)pause();else stopVoices();change();buildEvents();rebuildKeyboard();shown=-1;syncQueue();update(pos);if(resume)start();}
