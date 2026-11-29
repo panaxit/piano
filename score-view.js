@@ -99,7 +99,7 @@ function centerScoreSystem(beat) {
     }
   }
   const rounded = Math.round(target);
-  if (rounded !== lastScrollTarget || resized) {
+  if (rounded !== lastScrollTarget || resized || (playing && Math.abs(viewport.scrollTop - rounded) > 1)) {
     // Playback supplies a new position each frame. Only paused navigation
     // needs the browser's own scrolling animation.
     const smooth = !playing && centeredSystem && !resized && !reducedMotion.matches;
@@ -188,76 +188,62 @@ function phraseLayout(row, width) {
   return page;
 }
 
-// A layout is valid for exactly one piece, note configuration and staff width.
+// Each configuration owns one layout. Pages are engraved offscreen and the
+// practice paper appears in a single DOM update after the last phrase is ready.
 let scoreLayout = null;
 let preparingScore = null;
 let backgroundLayout = null;
+
+function setScoreLoading(readyCount, total, error = null) {
+  const ready = !error && readyCount === total;
+  const progress = $('paperProgress');
+  $('scorePanel').setAttribute('aria-busy', String(!ready && !error));
+  progress.hidden = ready;
+  progress.textContent = error
+    ? 'No se pudo preparar la partitura. ' + error.message + ' Pulsa Reproducir para reintentar.'
+    : ready ? '' : 'Preparando partitura · ' + readyCount + ' de ' + total + ' frases';
+}
 
 function currentLayout() {
   const width = Math.max(240, $('staffView').clientWidth - 30);
   if (!scoreLayout || scoreLayout.events !== events || scoreLayout.width !== width) {
     const rows = [...new Set(chords.map(chord => chord.row))];
-    scoreLayout = {width, events, rows, index:new Map(rows.map((row, i) => [row, i])),
-      pages:new Map(), preparedTail:rows.length, first:-1, last:-1};
+    scoreLayout = {width, events, rows, pages:new Map(), mounted:false, error:null};
     $('staffView').replaceChildren();
     scoreNotes = [];
     setScoreSystems([]);
     scoreViewKey = '';
+    setScoreLoading(0, rows.length);
   }
   return scoreLayout;
 }
 
-function rowsToPlay(layout, index) {
-  const at = layout.index.get(chords[index].row);
-  const first = Math.max(0, at - 1);
-  const end = $('repeatPhrase').checked ? at + 2 : layout.rows.length;
-  return layout.rows.slice(first, end);
-}
-
-function mountScorePages(layout, row) {
-  const host = $('staffView');
-  const at = layout.index.get(row);
-  if (at === undefined || !layout.pages.has(row)) return;
-  let first = at, last = at;
-  while (first > 0 && layout.pages.has(layout.rows[first - 1])) first--;
-  while (last + 1 < layout.rows.length && layout.pages.has(layout.rows[last + 1])) last++;
-  if (first === layout.first && last === layout.last) return;
-
-  // A seek to an isolated page can precede layout of the intervening phrases.
-  // During ordinary playback we only extend the same continuous strip of paper.
-  if (layout.first < first || layout.last > last) {
-    host.replaceChildren();
-    layout.first = at;
-    layout.last = at - 1;
-  }
-  for (let i = layout.first - 1; i >= first; i--) host.prepend(layout.pages.get(layout.rows[i]).surface);
-  for (let i = layout.last + 1; i <= last; i++) host.append(layout.pages.get(layout.rows[i]).surface);
-  layout.first = first;
-  layout.last = last;
-  const systems = layout.rows.slice(first, last + 1).flatMap(r => layout.pages.get(r).systems);
-  setScoreSystems(systems);
-  centerScoreSystem(Math.min(total, current()));
-}
-
-function preparePage(layout, row, activeRow) {
-  if (!layout.pages.has(row)) {
+function preparePage(layout, row) {
+  try {
     layout.pages.set(row, phraseLayout(row, layout.width));
-    while (layout.preparedTail > 0 && layout.pages.has(layout.rows[layout.preparedTail - 1]))
-      layout.preparedTail--;
-    mountScorePages(layout, activeRow);
-  } else {
-    const at = layout.index.get(activeRow);
-    if (at < layout.first || at > layout.last) mountScorePages(layout, activeRow);
+    if (layout.pages.size === layout.rows.length) {
+      const paper = document.createDocumentFragment();
+      const systems = [];
+      for (const r of layout.rows) {
+        const page = layout.pages.get(r);
+        paper.append(page.surface);
+        systems.push(...page.systems);
+      }
+      $('staffView').replaceChildren(paper);
+      setScoreSystems(systems);
+      centerScoreSystem(Math.min(total, current()));
+      layout.mounted = true;
+    }
+    setScoreLoading(layout.pages.size, layout.rows.length);
+  } catch (error) {
+    layout.error = error;
+    setScoreLoading(layout.pages.size, layout.rows.length, error);
+    throw error;
   }
-  return layout.pages.get(row);
 }
 
 function scorePlaybackReady(index) {
-  if ($('scorePanel').hidden || !chords[index]) return false;
-  const layout = currentLayout();
-  const first = Math.max(0, layout.index.get(chords[index].row) - 1);
-  if (layout.preparedTail <= first) return true;
-  return $('repeatPhrase').checked && rowsToPlay(layout, index).every(row => layout.pages.has(row));
+  return !$('scorePanel').hidden && !!chords[index] && currentLayout().mounted;
 }
 
 function yieldForScore() {
@@ -269,22 +255,21 @@ function yieldForScore() {
 
 async function prepareScorePlayback(index, stillWanted, onProgress) {
   if (!chords[index] || $('scorePanel').hidden) return false;
+  // Only an explicit playback attempt retries a failed engraving.
+  if (scoreLayout?.error) scoreLayout = null;
   const layout = currentLayout();
-  const activeRow = chords[index].row;
-  const rows = rowsToPlay(layout, index);
   const job = {};
   preparingScore = job;
   const valid = () => preparingScore === job && stillWanted() &&
     !$('scorePanel').hidden && currentLayout() === layout;
   try {
-    let done = rows.filter(row => layout.pages.has(row)).length;
-    onProgress?.(done, rows.length);
-    for (const row of rows) {
+    onProgress?.(layout.pages.size, layout.rows.length);
+    for (const row of layout.rows) {
       if (layout.pages.has(row)) continue;
       await yieldForScore();
       if (!valid()) return false;
-      preparePage(layout, row, activeRow);
-      onProgress?.(++done, rows.length);
+      preparePage(layout, row);
+      onProgress?.(layout.pages.size, layout.rows.length);
     }
     return valid();
   } finally {
@@ -292,28 +277,33 @@ async function prepareScorePlayback(index, stillWanted, onProgress) {
   }
 }
 
-function queuePausedLayout(layout, index) {
-  if (backgroundLayout || preparingScore || playing || scorePlaybackReady(index)) return;
-  const next = rowsToPlay(layout, index).find(row => !layout.pages.has(row));
-  if (next === undefined) return;
+function queuePausedLayout(layout) {
+  if (backgroundLayout || preparingScore || playing || layout.error || layout.mounted) return;
   backgroundLayout = layout;
   yieldForScore().then(() => {
     backgroundLayout = null;
-    if (playing || preparingScore || $('scorePanel').hidden ||
-      currentLayout() !== layout || !chords.length || chords[indexAt(current())].row !== chords[index].row) return;
-    preparePage(layout, next, chords[index].row);
-    queuePausedLayout(layout, index);
+    if (playing || preparingScore || $('scorePanel').hidden || currentLayout() !== layout) return;
+    const row = layout.rows.find(r => !layout.pages.has(r));
+    if (row === undefined) return;
+    try {
+      preparePage(layout, row);
+      queuePausedLayout(layout);
+    } catch {
+      // preparePage already displayed a retryable error. The frame loop stays alive.
+    }
   });
 }
 
 function displayScore(index, beat=current()) {
   if ($('scorePanel').hidden || !chords.length) return;
   const layout = currentLayout();
+  if (!layout.mounted) {
+    queuePausedLayout(layout);
+    return;
+  }
   const row = chords[index].row;
   const key = row + '/' + layout.width;
   if (scoreViewKey !== key) {
-    if (!layout.pages.has(row) && playing) schedule();
-    const page = preparePage(layout, row, row);
     for (const note of scoreNotes) {
       if (!note.active) continue;
       note.active = false;
@@ -323,8 +313,7 @@ function displayScore(index, beat=current()) {
     }
     scoreViewKey = key;
     $('scoreCaption').textContent = phrases[row].label;
-    scoreNotes = page.notes;
+    scoreNotes = layout.pages.get(row).notes;
   }
   highlightScore(beat);
-  if (!playing) queuePausedLayout(layout, index);
 }

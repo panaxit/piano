@@ -102,7 +102,9 @@ dialog h2{font-size:1.1rem;margin:0}.sequence{display:grid;grid-template-columns
 .stage:has(#scorePanel:not([hidden])) header{background:#eceee7;color:#202d26;border-bottom:1px solid #cfd6cc}
 .stage:has(#scorePanel:not([hidden])) .header-details,.stage:has(#scorePanel:not([hidden])) #songArtist{color:#3c4d43}
 .header-details #pitchLabels [data-clef=right]{color:#00655b}.header-details #pitchLabels [data-clef=left]{color:#874400}
-#scorePreparation{display:block;font-size:.82rem;padding:.35rem 0;color:var(--right)}
+#scorePanel{position:relative}
+#scorePanel[aria-busy=true] #scoreScroll{visibility:hidden}
+#paperProgress{position:absolute;inset:0;display:grid;place-items:center;padding:1rem;text-align:center;color:#324c40;font-variant-numeric:tabular-nums}
 @media(max-width:760px){.stage header,.stage:has(#pianoView:not([hidden])) header{flex-wrap:wrap;gap:.12rem .55rem}.stage h1{flex:1 1 12rem}.header-details{max-width:100%;margin-left:auto;gap:.1rem .6rem;font-size:.71rem}.header-details .readout>div:not(:first-child){display:none}}
 </style>
 <script src="xover/xo.js?v=c8b8dc8"></script>
@@ -113,7 +115,7 @@ dialog h2{font-size:1.1rem;margin:0}.sequence{display:grid;grid-template-columns
 <div class="meta"><div id="nextChord">Siguiente: Bb</div><div class="beats" aria-label="Pulso"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="dot"></span></div></div>
 <div class="piano-scroll"><div class="instrument"><canvas id="roll" role="img" aria-label="Notas que descienden hacia las teclas: I para mano izquierda y D para mano derecha"></canvas><div class="keyboard" id="keyboard" aria-label="Teclado de piano interactivo"></div></div></div>
 </section>
-<section id="scorePanel" hidden><div id="scoreScroll"><div id="staffView"></div></div></section>
+<section id="scorePanel" hidden><div id="paperProgress" role="status" hidden></div><div id="scoreScroll"><div id="staffView"></div></div></section>
 </div>
 <div class="dock"><div class="timeline" aria-label="Posición en la pieza">
 <div id="phraseRail" role="group" aria-label="Seleccionar frase"></div>
@@ -136,7 +138,7 @@ dialog h2{font-size:1.1rem;margin:0}.sequence{display:grid;grid-template-columns
 <div id="sound" class="tray" hidden><button id="mute" aria-label="Silenciar">🔊</button><div class="volume"><span class="adjust-range" role="group" aria-label="Volumen"><button type="button" class="adjust" data-range="volume" data-delta="-5" aria-label="Bajar el volumen cinco puntos" title="Bajar el volumen cinco puntos">−</button><input id="volume" type="range" min="0" max="100" value="70" aria-label="Volumen"><button type="button" class="adjust" data-range="volume" data-delta="5" aria-label="Subir el volumen cinco puntos" title="Subir el volumen cinco puntos">+</button></span></div><div class="tempo-control">Ritmo <output id="tempoLabel">108 BPM</output><span class="adjust-range" role="group" aria-label="Tempo"><button type="button" class="adjust" data-range="tempo" data-delta="-1" aria-label="Reducir el tempo un BPM" title="Reducir el tempo un BPM">−</button><input id="tempo" type="range" min="40" max="200" value="108" aria-label="Velocidad en pulsos por minuto"><button type="button" class="adjust" data-range="tempo" data-delta="1" aria-label="Aumentar el tempo un BPM" title="Aumentar el tempo un BPM">+</button></span></div><button id="tempoReset" aria-label="Restablecer ritmo a 108 BPM">108</button></div>
 <div id="bars" class="tray" hidden><div id="barStrip" class="chords"></div><button id="prev" aria-label="Acorde anterior">← Anterior</button> <button id="next" aria-label="Acorde siguiente">Siguiente →</button><label class="check"><input type="checkbox" id="repeatPhrase"> Repetir esta frase</label><button id="showAll">Ver todos</button></div>
 </section>
-<div class="feedback"><span id="scorePreparation" role="status" hidden></span><p id="catalogStatus" class="hint" role="status" hidden></p><span id="status" class="sr-only" role="status">Listo para tocar</span>
+<div class="feedback"><p id="catalogStatus" class="hint" role="status" hidden></p><span id="status" class="sr-only" role="status">Listo para tocar</span>
 </div></div>
 <dialog id="allBars" aria-labelledby="allTitle"><form method="dialog"><h2 id="allTitle">Recorrido completo</h2><button>Cerrar</button></form><div id="sequence" class="sequence"></div></dialog>
 </main>
@@ -196,7 +198,7 @@ function indexAt(b){let i=chords.findIndex(ch=>b<ch.start+ch.d-.00001);return i<
 function phraseAt(b){let i=phrases.findIndex(phrase=>b<phrase.end-.00001);return i<0?phrases[phrases.length-1]:phrases[i];}
 function syncQueue(){nextEvent=firstEventAt(pos-.00001);queuedCycles=0;}
 let playbackRequest = 0, preparing = false;
-function pause(){playbackRequest++;preparing=false;$('scorePreparation').hidden=true;if(playing)pos=Math.min(total,current());playing=false;clearInterval(timer);stopVoices();$('play').textContent='▶';$('play').setAttribute('aria-label','Reproducir');$('status').textContent='En pausa';}
+function pause(){playbackRequest++;preparing=false;if(playing)pos=Math.min(total,current());playing=false;clearInterval(timer);stopVoices();$('play').textContent='▶';$('play').setAttribute('aria-label','Reproducir');$('status').textContent='En pausa';}
 async function start() {
   if (!chords.length || playing || preparing) return;
   if (pos >= total) pos = 0;
@@ -209,17 +211,10 @@ async function start() {
     await audio();
     // Resizing during preparation can change the line breaks and invalidate a layout.
     while (wanted() && !$('scorePanel').hidden && !scorePlaybackReady(indexAt(pos))) {
-      const report = (count, total) => {
-        if (!wanted()) return;
-        const status = $('scorePreparation');
-        status.hidden = false;
-        status.textContent = 'Preparando partitura · ' + count + ' de ' + total + ' frases';
-      };
-      await prepareScorePlayback(indexAt(pos), wanted, report);
+      await prepareScorePlayback(indexAt(pos), wanted);
     }
     if (!wanted()) return;
     preparing = false;
-    $('scorePreparation').hidden = true;
     loopRange = $('repeatPhrase').checked ? phraseAt(pos) : null;
     playing = true;
     anchorBeat = pos;
