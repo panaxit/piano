@@ -8,11 +8,12 @@ Abre **Biblioteca**, introduce la dirección del manifiesto, pulsa **Cargar** y 
 
 ## Practicar
 
-- Selecciona una frase en la primera barra para ir al comienzo. La línea de tiempo permite desplazarte dentro de la pieza.
+- Los controles permanecen al pie de la pantalla. La barra de frases centra la frase activa y marca su avance. Selecciona una frase para ir a su comienzo. La línea de tiempo permite desplazarte dentro de la pieza.
 - En **Compases**, pulsa un compás para ir a su primer pulso. En piezas de acompañamiento aparecen los acordes definidos por el XML. **Ver todos** abre el recorrido completo.
 - Activa **Repetir esta frase** para practicar en bucle. Al seleccionar otra frase, el bucle pasa a esa sección.
-- **Ver partitura** muestra la frase completa y añade el primer compás de la siguiente si cabe en el mismo número de sistemas. **Ver teclado** recupera las teclas interactivas. Puedes cambiar de vista durante la reproducción.
+- **Ver partitura** muestra la frase completa y añade el primer compás de la siguiente si cabe en el mismo número de sistemas. **Ver teclado** recupera las teclas interactivas. El teclado se centra en las notas utilizadas por las manos y la guía vocal activas. Puedes cambiar de vista durante la reproducción.
 - **Ritmo y volumen** reúne el tempo, su restablecimiento y el volumen. **Ajustes** permite elegir manos, registro, acompañamiento, golpes y, si la pieza la incluye, guía vocal.
+- En **Ajustes → Nombres en la partitura**, elige ambas claves, solo sol, solo fa u ocultos. La partitura indica las notas simultáneas con su octava mientras suenan. El navegador recuerda la preferencia.
 - **Pantalla completa** amplía el espacio de práctica en navegadores compatibles. Pulsa de nuevo el control o usa Escape para salir.
 
 ## Desarrollo local

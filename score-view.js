@@ -5,6 +5,11 @@ function scorePitch(midi) {
   const octave = Math.floor(midi / 12) - 5;
   return pitches[midi % 12] + (octave < 0 ? ','.repeat(-octave) : "'".repeat(octave));
 }
+// The ABC generated above spells every black key as a sharp.
+function staffPitchName(midi) {
+  const names = ['Do','Do♯','Re','Re♯','Mi','Fa','Fa♯','Sol','Sol♯','La','La♯','Si'];
+  return names[midi % 12] + (Math.floor(midi / 12) - 1);
+}
 function staffBar(bar, hand, segments) {
   const start = Math.round(bar.start * scoreTicks);
   const end = Math.round((bar.start + bar.d) * scoreTicks);
@@ -23,7 +28,10 @@ function staffBar(bar, hand, segments) {
       abc += '(3'; triplets=3;
     }
     const sounding=tones.filter(t=>t.from<=at && t.to>at);
-    if (sounding.length) segments.push({start:at/scoreTicks,end:next/scoreTicks,hand});
+    if (sounding.length) {
+      const pitches = [...new Set(sounding.map(tone => tone.n))].sort((a,b) => a-b);
+      segments.push({start:at/scoreTicks, end:next/scoreTicks, hand, label:pitches.map(staffPitchName).join(' · ')});
+    }
     const duration=(triplets ? length*1.5 : length) + '/48';
     if (!sounding.length) abc+='z'+duration;
     else if(sounding.length===1) abc+=scorePitch(sounding[0].n)+duration+(sounding[0].to>next?'-':'');
@@ -35,12 +43,46 @@ function staffBar(bar, hand, segments) {
 }
 let scoreViewKey='';
 let scoreNotes = [];
+let visibleSystem = null;
 function highlightScore(beat) {
+  const labels = {right:'—', left:'—'};
   for (const note of scoreNotes) {
     const active = playing && beat >= note.start && beat < note.end;
+    const showLabel = staffNames.value === 'both' || staffNames.value === note.hand;
+    if (active && showLabel) labels[note.hand] = note.label;
     if (active === note.active) continue;
     note.active = active;
+    if (active && note.system !== visibleSystem) {
+      visibleSystem = note.system;
+      const viewport = $('scoreScroll');
+      const bounds = viewport.getBoundingClientRect();
+      const noteBounds = note.group.getBoundingClientRect();
+      if (noteBounds.bottom > bounds.bottom - 20 || noteBounds.top < bounds.top + 20) {
+        viewport.scrollTo({
+          top: viewport.scrollTop + noteBounds.top - bounds.top - viewport.clientHeight / 2,
+          behavior: reducedMotion.matches ? 'instant' : 'smooth'
+        });
+      }
+    }
     note.group.classList.toggle('sounding-' + note.hand, active);
+    if (!active) {
+      note.annotation?.remove();
+      note.annotation = null;
+    } else if (showLabel) {
+      const box = note.group.getBBox();
+      const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      label.setAttribute('class', 'score-pitch-label');
+      label.setAttribute('x', box.x + box.width / 2);
+      label.setAttribute('y', note.hand === 'right' ? box.y - 4 : box.y + box.height + 12);
+      label.setAttribute('text-anchor', 'middle');
+      label.textContent = note.label;
+      note.group.appendChild(label);
+      note.annotation = label;
+    }
+  }
+  for (const [hand,id] of [['right','pitchRight'],['left','pitchLeft']]) {
+    const output = $(id);
+    if (output.textContent !== labels[hand]) output.textContent = labels[hand];
   }
 }
 function displayScore(index, beat=current()) {
@@ -73,11 +115,17 @@ function displayScore(index, beat=current()) {
   }
   $('scoreCaption').textContent = phrases[row].label + (preview ? ' · Anticipo: ' + chordLabel(next.c) : '');
   const segments = result.segments;
+  visibleSystem = null;
+  $('scoreScroll').scrollTop = 0;
   scoreNotes = [];
   hands.forEach((hand, voice) => {
     const groups = $('staffView').querySelectorAll('.abcjs-note.abcjs-v' + voice);
     segments[hand].forEach((segment, i) => {
-      if (groups[i]) scoreNotes.push({...segment, group:groups[i], active:false});
+      const group = groups[i];
+      if (group) {
+        const system = [...group.classList].find(name => /^abcjs-l\d+$/.test(name));
+        scoreNotes.push({...segment, group, system, active:false});
+      }
     });
   });
   highlightScore(beat);
