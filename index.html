@@ -192,7 +192,31 @@ $('play').addEventListener('click',()=>playing?pause():start());$('reset').addEv
 function settings(change){const resume=playing;if(resume)pause();else stopVoices();change();buildEvents();shown=-1;syncQueue();update(pos);if(resume)start();}
 function setTempo(value){settings(()=>{bpm=value;$('tempo').value=value;$('tempoLabel').textContent=value+' BPM';});}
 function parseSongXml(text){const doc=new DOMParser().parseFromString(text,'application/xml');if(doc.querySelector('parsererror'))throw Error('No se pudo leer el XML.');const root=doc.documentElement;if(root.tagName!=='piano-song')throw Error('El elemento principal debe ser <piano-song>.');const data=[...root.querySelectorAll('phrases > phrase')].map((phrase,i)=>({id:phrase.getAttribute('id')||`frase-${i+1}`,label:phrase.getAttribute('label')||`Frase ${i+1}`,chords:[...phrase.children].filter(node=>node.tagName==='chord'||(root.getAttribute('playback')==='score'&&node.tagName==='measure')).map(chord=>({symbol:chord.tagName==='measure'?'Compás '+chord.getAttribute('number'):chord.getAttribute('symbol'),beats:chord.getAttribute('beats'),hits:chord.hasAttribute('hits')?+chord.getAttribute('hits'):null}))}));const notes=[...root.querySelectorAll('melody > note, vocal > note')].map(note=>({vocal:note.parentElement.tagName==='vocal',midi:+note.getAttribute('midi'),start:+note.getAttribute('start'),beats:+note.getAttribute('beats'),hand:note.getAttribute('hand')||'right',velocity:note.hasAttribute('velocity')?+note.getAttribute('velocity'):.55})).filter(note=>Number.isFinite(note.midi)&&Number.isFinite(note.start)&&Number.isFinite(note.beats)&&note.beats>0);return{data,notes,meta:{meter:/^\d+\/\d+$/.test(root.getAttribute('meter'))?root.getAttribute('meter'):'4/4',score:root.getAttribute('playback')==='score',title:root.getAttribute('title')||'Canción sin título',artist:root.getAttribute('artist')||'Acompañamiento para piano',tempo:root.hasAttribute('tempo')?+root.getAttribute('tempo'):null}};}
-function applySong(model){pause();selectPanel('bars');prepareSong(model.data,model.meta,model.notes);$('vocalControls').hidden=!model.notes.some(note=>note.vocal);$('vocalGuide').checked=true;if(songMeta.score){transpose=0;$('octave').value='0';}rebuildKeyboard();if(Number.isFinite(model.meta.tempo)&&model.meta.tempo>0){bpm=model.meta.tempo;$('tempo').value=bpm;$('tempoLabel').textContent=bpm+' BPM';}$('seek').max=total;pos=0;shown=-1;buildSequence();buildEvents();syncQueue();update(0);$('status').textContent='Canción cargada';}
+function applySong(model) {
+  pause();
+  selectPanel('bars');
+  prepareSong(model.data, model.meta, model.notes);
+  pos = 0;
+  shown = -1;
+  buildSequence();
+  $('vocalControls').hidden = !model.notes.some(note => note.vocal);
+  $('vocalGuide').checked = true;
+  if (songMeta.score) {
+    transpose = 0;
+    $('octave').querySelector('option[value="0"]').selected = true;
+  }
+  rebuildKeyboard();
+  if (Number.isFinite(model.meta.tempo) && model.meta.tempo > 0) {
+    bpm = model.meta.tempo;
+    $('tempo').value = bpm;
+    $('tempoLabel').textContent = bpm + ' BPM';
+  }
+  $('seek').max = total;
+  buildEvents();
+  syncQueue();
+  update(0);
+  $('status').textContent = 'Canción cargada';
+}
 function storeTag(value){const tag=value.trim();if(!/^#[A-Za-z0-9._-]+$/.test(tag))throw Error('El identificador debe comenzar con # y no llevar espacios.');return tag;}
 const scoreNameOrder = new Intl.Collator('es', {numeric: true, sensitivity: 'base'});
 function addStoreOption(tag) {
