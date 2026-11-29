@@ -96,7 +96,7 @@ dialog h2{font-size:1.1rem;margin:0}.sequence{display:grid;grid-template-columns
 .header-details #scoreCaption{color:inherit}.header-details #pitchLabels [data-clef=right]{color:var(--right)}.header-details #pitchLabels [data-clef=left]{color:var(--left)}
 .header-details .readout{position:static;max-width:none;background:none;padding:0}.header-details .readout>div,.header-details .notes,.header-details .chord{display:inline}
 .header-details .readout small{margin-inline-end:.24rem}
-.stage:has(#scorePanel[hidden]) :is(#pitchLabels,#scoreCaption),.stage:has(#pianoView[hidden]) .readout{display:none}
+
 #scorePanel{padding:clamp(12px,1.8dvh,20px) clamp(.35rem,1.2vw,1.2rem) .3rem;overflow:hidden}
 .stage:has(#scorePanel:not([hidden])) header{background:#eceee7;color:#202d26;border-bottom:1px solid #cfd6cc}
 .stage:has(#scorePanel:not([hidden])) .header-details,.stage:has(#scorePanel:not([hidden])) #songArtist{color:#3c4d43}
@@ -134,16 +134,27 @@ dialog h2{font-size:1.1rem;margin:0}.sequence{display:grid;grid-template-columns
     grid-template-rows:repeat(2,minmax(1em,auto));
     gap:.05rem .6rem;
   }
-  #pitchLabels{grid-row:span 2;grid-template-columns:minmax(0,1fr);gap:.05rem}
+  #pitchLabels{grid-row:1 / span 2;grid-template-columns:minmax(0,1fr);gap:.05rem}
   #pitchLabels [data-clef=left]{grid-column:1;grid-row:2}
 }
 .score-repeat-preview{padding-top:.4rem;border-top:1px solid #d0d8ce;pointer-events:none}
 .score-repeat-preview p{font-size:.8rem;color:#40564a;margin:.2rem 1rem 0}
+#pianoView,#scorePanel{grid-row:2}
+.stage:has(#scorePanel:not([hidden])) #pitchLabels{grid-column:1}
+.stage:has(#scorePanel:not([hidden])) #scoreCaption{grid-column:2}
+.stage:has(#scorePanel:not([hidden])) #songArtist{grid-column:3}
+#headerDetails{margin-inline-start:auto}
+.header-settings{display:flex;flex-wrap:wrap;align-items:center;gap:.3rem .7rem;min-width:0;border:1px solid var(--line);border-radius:7px;padding:.35rem .55rem}
+.header-settings legend{color:var(--muted);font-size:.72rem;padding:0 .2rem}
+@media(max-width:760px){
+  .stage:has(#scorePanel:not([hidden])) #scoreCaption{grid-row:1}
+  .stage:has(#scorePanel:not([hidden])) #songArtist{grid-column:2;grid-row:2}
+}
 </style>
 <script src="xover/xo.js?v=c8b8dc8"></script>
 </head>
 <body><main>
-<div class="stage"><header><h1 id="songTitle">Biblioteca de piano</h1><div class="header-details"><div id="pitchLabels"><span data-clef="right">Sol <b id="pitchRight">—</b></span><span data-clef="left">Fa <b id="pitchLeft">—</b></span></div><p id="scoreCaption">Carga una partitura para verla aquí.</p><p id="songArtist">Carga una canción desde un manifiesto Xover.</p><div class="readout" aria-live="polite"><div><small id="position">Acorde 1 de 89</small><div class="chord" id="chord">C</div></div><div><small class="left">Izquierda</small><div class="notes left" id="leftNotes"></div></div><div><small class="right">Derecha</small><div class="notes right" id="rightNotes"></div></div></div></div></header>
+<div class="stage"><header id="playerHeader"><h1 id="songTitle">Biblioteca de piano</h1><div class="header-details" id="headerDetails"><div id="pitchLabels"><span data-clef="right">Sol <b id="pitchRight">—</b></span><span data-clef="left">Fa <b id="pitchLeft">—</b></span></div><p id="scoreCaption">Carga una partitura para verla aquí.</p><p id="songArtist">Carga una canción desde un manifiesto Xover.</p><div class="readout" id="pianoReadout" aria-live="polite"><div id="pianoPosition"><small id="position">Acorde 1 de 89</small><div class="chord" id="chord">C</div></div><div class="piano-note-readout"><small class="left">Izquierda</small><div class="notes left" id="leftNotes"></div></div><div class="piano-note-readout"><small class="right">Derecha</small><div class="notes right" id="rightNotes"></div></div></div></div></header>
 <section id="pianoView">
 <div class="meta"><div id="nextChord">Siguiente: Bb</div><div class="beats" aria-label="Pulso"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="dot"></span></div></div>
 <div class="piano-scroll"><div class="instrument"><canvas id="roll" role="img" aria-label="Notas que descienden hacia las teclas: I para mano izquierda y D para mano derecha"></canvas><div class="keyboard" id="keyboard" aria-label="Teclado de piano interactivo"></div></div></div>
@@ -167,6 +178,14 @@ dialog h2{font-size:1.1rem;margin:0}.sequence{display:grid;grid-template-columns
 <label class="field">Forma de tocar<select id="pattern"><option value="rhythm">Acompañamiento rítmico</option><option value="block">Acordes juntos · sencillo</option></select></label>
 <label class="field">Golpes por acorde<select id="strikes"><option value="4" selected>4 · patrón original</option><option value="3">3 · más espaciado</option><option value="2">2 · muy espaciado</option></select></label>
 <label class="field">Nombres en la partitura<select id="staffNames"><option value="both">Ambas claves</option><option value="right">Solo clave de sol</option><option value="left">Solo clave de fa</option><option value="off">Ocultos</option></select></label>
+<fieldset class="header-settings" id="headerSettings">
+  <legend>Información del encabezado</legend>
+  <label class="check"><input type="checkbox" value="title" checked> Título</label>
+  <label class="check"><input type="checkbox" value="subtitle" checked> Subtítulo</label>
+  <label class="check"><input type="checkbox" value="position" checked> Posición</label>
+  <label class="check"><input type="checkbox" value="notes" checked> Notas</label>
+  <button id="toggleHeaderFields" type="button">Ocultar todo</button>
+</fieldset>
 <div id="vocalControls" hidden><label><input type="checkbox" id="vocalGuide" checked> Tocar la melodía vocal en piano</label></div></div>
 <div id="sound" class="tray" hidden><button id="mute" aria-label="Silenciar">🔊</button><div class="volume"><span class="adjust-range" role="group" aria-label="Volumen"><button type="button" class="adjust" data-range="volume" data-delta="-5" aria-label="Bajar el volumen cinco puntos" title="Bajar el volumen cinco puntos">−</button><input id="volume" type="range" min="0" max="100" value="70" aria-label="Volumen"><button type="button" class="adjust" data-range="volume" data-delta="5" aria-label="Subir el volumen cinco puntos" title="Subir el volumen cinco puntos">+</button></span></div><div class="tempo-control">Ritmo <output id="tempoLabel">108 BPM</output><span class="adjust-range" role="group" aria-label="Tempo"><button type="button" class="adjust" data-range="tempo" data-delta="-1" aria-label="Reducir el tempo un BPM" title="Reducir el tempo un BPM">−</button><input id="tempo" type="range" min="40" max="200" value="108" aria-label="Velocidad en pulsos por minuto"><button type="button" class="adjust" data-range="tempo" data-delta="1" aria-label="Aumentar el tempo un BPM" title="Aumentar el tempo un BPM">+</button></span></div><button id="tempoReset" aria-label="Restablecer ritmo a 108 BPM">108</button></div>
 <div id="bars" class="tray" hidden><div id="barStrip" class="chords"></div><button id="prev" aria-label="Acorde anterior">← Anterior</button> <button id="next" aria-label="Acorde siguiente">Siguiente →</button><label class="check"><input type="checkbox" id="repeatPhrase"> Repetir esta frase</label><button id="showAll">Ver todos</button></div>
@@ -181,6 +200,44 @@ dialog h2{font-size:1.1rem;margin:0}.sequence{display:grid;grid-template-columns
 'use strict';
 const $=id=>document.getElementById(id);
 const staffNames = $('staffNames');
+const headerOptions = [...$('headerSettings').querySelectorAll('input')];
+
+try {
+  const saved = window.xo?.storage.getKey('piano.headerFields');
+  if (Array.isArray(saved)) {
+    for (const option of headerOptions) option.checked = saved.includes(option.value);
+  }
+} catch {}
+
+function updateHeaderVisibility() {
+  const fields = new Set(headerOptions.filter(option => option.checked).map(option => option.value));
+  const score = !$('scorePanel').hidden;
+  const position = fields.has('position');
+  const notes = fields.has('notes');
+  const showNotes = notes && (!score || staffNames.value !== 'off');
+  $('songTitle').hidden = !fields.has('title');
+  $('songArtist').hidden = !fields.has('subtitle');
+  $('scoreCaption').hidden = !score || !position;
+  $('pitchLabels').hidden = !score || !showNotes;
+  $('pianoReadout').hidden = score || (!position && !showNotes);
+  $('pianoPosition').hidden = !position;
+  for (const item of document.querySelectorAll('.piano-note-readout')) item.hidden = !showNotes;
+  $('headerDetails').hidden = !fields.has('subtitle') && !position && !showNotes;
+  $('playerHeader').hidden = $('songTitle').hidden && $('headerDetails').hidden;
+  $('toggleHeaderFields').textContent = fields.size ? 'Ocultar todo' : 'Mostrar todo';
+}
+
+function saveHeaderFields() {
+  updateHeaderVisibility();
+  const fields = headerOptions.filter(option => option.checked).map(option => option.value);
+  try { window.xo?.storage.setKey('piano.headerFields', fields); } catch {}
+}
+$('headerSettings').addEventListener('change', saveHeaderFields);
+$('toggleHeaderFields').addEventListener('click', () => {
+  const show = !headerOptions.some(option => option.checked);
+  for (const option of headerOptions) option.checked = show;
+  saveHeaderFields();
+});
 try {
   const saved = localStorage.getItem('piano.staffNames');
   if ([...staffNames.options].some(option => option.value === saved)) staffNames.value = saved;
@@ -189,6 +246,7 @@ function syncStaffNames() {
   for (const entry of $('pitchLabels').children)
     entry.hidden = staffNames.value !== 'both' && staffNames.value !== entry.dataset.clef;
   scoreViewKey = '';
+  updateHeaderVisibility();
 }
 syncStaffNames();
 staffNames.addEventListener('change', () => {
@@ -459,6 +517,7 @@ $('viewSwitch').onclick = () => {
   if (resume) pause();
   $('scorePanel').hidden = !score;
   $('pianoView').hidden = score;
+  updateHeaderVisibility();
   $('viewSwitch').setAttribute('aria-pressed', score);
   $('viewSwitch').textContent = score ? 'Ver teclado' : 'Ver partitura';
   if (score && chords.length) displayScore(indexAt(current()));
