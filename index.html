@@ -118,6 +118,10 @@ dialog h2{font-size:1.1rem;margin:0}.sequence{display:grid;grid-template-columns
 .header-details .readout{position:static;max-width:none;background:none;padding:0}
 .header-details .notes,.header-details .chord{display:inline}
 .header-details .readout small{margin-inline-end:.24rem}
+.hand-toggle{display:inline-flex;align-items:center;gap:.25rem;min-height:24px;margin-inline-end:.24rem;cursor:pointer;pointer-events:auto}
+.hand-toggle input{margin:0;cursor:pointer}
+.hand-toggle.left input{accent-color:var(--left)}
+.hand-toggle:has(input:not(:checked)){color:var(--muted)}
 
 #scorePanel{padding:clamp(12px,1.8dvh,20px) clamp(.35rem,1.2vw,1.2rem) .3rem;overflow:hidden}
 .stage:has(#scorePanel:not([hidden])) header{background:#eceee7;color:#202d26;border-bottom:1px solid #cfd6cc}
@@ -163,7 +167,7 @@ dialog h2{font-size:1.1rem;margin:0}.sequence{display:grid;grid-template-columns
 <script src="xover/xo.js?v=c8b8dc8"></script>
 </head>
 <body><main>
-<div class="stage"><header id="playerHeader"><div class="player-identity" id="playerIdentity"><h1 id="songTitle">Biblioteca de piano</h1><p id="songArtist">Carga una canción desde un manifiesto Xover.</p></div><div class="header-details" id="headerDetails"><p id="scoreCaption">Carga una partitura para verla aquí.</p><div id="pitchLabels"><span data-clef="right">Sol <b id="pitchRight">—</b></span><span data-clef="left">Fa <b id="pitchLeft">—</b></span></div><div class="readout" id="pianoReadout" aria-live="polite"><div id="pianoPosition"><small id="position">Acorde 1 de 89</small><div class="chord" id="chord">C</div></div><div class="piano-note-readout"><small class="left">Izquierda</small><div class="notes left" id="leftNotes"></div></div><div class="piano-note-readout"><small class="right">Derecha</small><div class="notes right" id="rightNotes"></div></div></div></div></header>
+<div class="stage"><header id="playerHeader"><div class="player-identity" id="playerIdentity"><h1 id="songTitle">Biblioteca de piano</h1><p id="songArtist">Carga una canción desde un manifiesto Xover.</p></div><div class="header-details" id="headerDetails"><p id="scoreCaption">Carga una partitura para verla aquí.</p><div id="pitchLabels"><span data-clef="right">Sol <b id="pitchRight">—</b></span><span data-clef="left">Fa <b id="pitchLeft">—</b></span></div><div class="readout" id="pianoReadout" aria-live="polite"><div id="pianoPosition"><small id="position">Acorde 1 de 89</small><div class="chord" id="chord">C</div></div><div class="piano-note-readout"><label class="hand-toggle left"><input type="checkbox" id="leftHandQuick" data-hand="left" aria-label="Mano izquierda" checked> Izquierda</label><div class="notes left" id="leftNotes"></div></div><div class="piano-note-readout"><label class="hand-toggle right"><input type="checkbox" id="rightHandQuick" data-hand="right" aria-label="Mano derecha" checked> Derecha</label><div class="notes right" id="rightNotes"></div></div></div></div></header>
 <section id="pianoView">
 <div class="meta"><div id="nextChord">Siguiente: Bb</div><div class="beats" aria-label="Pulso"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="dot"></span></div></div>
 <div class="piano-scroll"><div class="instrument"><canvas id="roll" role="img" aria-label="Notas que descienden hacia las teclas. Naranja para la mano izquierda y verde para la derecha. Las notas de tecla negra llevan un sostenido o un bemol."></canvas><div class="keyboard" id="keyboard" aria-label="Teclado de piano interactivo"></div></div></div>
@@ -183,7 +187,11 @@ dialog h2{font-size:1.1rem;margin:0}.sequence{display:grid;grid-template-columns
 <label class="field">Identificador del store<input id="storeId" value="#en-marcha-estoy" pattern="#[A-Za-z0-9._-]+" placeholder="#mi-cancion"></label>
 <label class="field">Cargar XML local<input id="songFile" type="file" accept=".xml,application/xml"></label></div>
 <div id="config" class="tray" hidden><label class="field">Registro<select id="octave"><option value="-12" selected>Una octava más grave</option><option value="0">Primera versión</option><option value="12">Una octava más aguda</option></select></label>
-<label class="field">Manos activas<select id="hands"><option value="both">Ambas manos</option><option value="left">Solo mano izquierda</option><option value="right">Solo mano derecha</option></select></label>
+<fieldset class="header-settings">
+  <legend>Manos activas</legend>
+  <label class="check"><input type="checkbox" id="handLeft" data-hand="left" checked> Izquierda</label>
+  <label class="check"><input type="checkbox" id="handRight" data-hand="right" checked> Derecha</label>
+</fieldset>
 <label class="field">Forma de tocar<select id="pattern"><option value="rhythm">Acompañamiento rítmico</option><option value="block">Acordes juntos · sencillo</option></select></label>
 <label class="field">Golpes por acorde<select id="strikes"><option value="4" selected>4 · patrón original</option><option value="3">3 · más espaciado</option><option value="2">2 · muy espaciado</option></select></label>
 <label class="field">Nombres en la partitura<select id="staffNames"><option value="both">Ambas claves</option><option value="right">Solo clave de sol</option><option value="left">Solo clave de fa</option><option value="off">Ocultos</option></select></label>
@@ -204,11 +212,13 @@ dialog h2{font-size:1.1rem;margin:0}.sequence{display:grid;grid-template-columns
 <template id="allBarsTemplate"><dialog id="allBars" aria-labelledby="allTitle"><form method="dialog"><h2 id="allTitle">Recorrido completo</h2><button>Cerrar</button></form><div class="sequence"></div></dialog></template>
 </main>
 <script src="abcjs.js"></script>
-<script src="score-view.js?v=label-margins1"></script>
+<script src="score-view.js?v=hand-checkbox1"></script>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
 const staffNames = $('staffNames');
+const handControls = [...document.querySelectorAll('input[data-hand]')];
+const hands = {left:$('handLeft'), right:$('handRight')};
 const headerOptions = [...$('headerSettings').querySelectorAll('input')];
 
 try {
@@ -272,11 +282,14 @@ let chords=[],phrases=[],melody=[],total=0,songMeta={title:'Biblioteca de piano'
 function prepareSong(data,meta={},notes=[]){chords=[];phrases=[];melody=notes;total=0;data.forEach((phrase,row)=>{const start=total;phrase.chords.forEach(spec=>{const d=+spec.beats,hits=spec.hits??null;if((!meta.score&&!Number.isFinite(voicing(spec.symbol).left))||!Number.isFinite(d)||d<=0||(hits!==null&&(!Number.isInteger(hits)||hits<1)))throw Error('Hay un acorde, duración o cantidad de golpes no válidos en el XML.');chords.push({c:spec.symbol,d,start:total,row,hits});total+=d;});phrases.push({id:phrase.id||`frase-${row+1}`,label:phrase.label||`Frase ${row+1}`,start,end:total,row});});if(!chords.length)throw Error('El XML no contiene acordes.');songMeta={...songMeta,...meta};$('songTitle').textContent=songMeta.title||'Canción sin título';$('songArtist').textContent=songMeta.artist||'Acompañamiento para piano';}
 let bpm=108,transpose=-12,volume=.7,muted=false,playing=false,pos=0,anchorBeat=0,anchorTime=0,ctx,master,timer,nextEvent=0,events=[],shown=-1;
 const audioLookahead = 1.25; // Seconds already queued on the independent Web Audio clock.
+let pieceEvents = [];
 let loopRange = null, queuedCycles = 0, pianoWave = null, longestNote = 0;
 const voices=new Set(),keys=new Map(),geometry=new Map(),buttons=[];
 function voicing(c){const sus=c.endsWith('sus2'),minor=c.endsWith('m');const root=roots[sus?c.slice(0,-4):minor?c.slice(0,-1):c];let right=[root+12,root+12+(sus?2:minor?3:4),root+19];while(Math.max(...right)>76)right=right.map(n=>n-12);return{left:root+transpose,right:right.map(n=>n+transpose)};}
-function handEnabled(hand){return $('hands').value==='both'||$('hands').value===hand;}
-function buildEvents(){scoreViewKey='';events=[];if(!chords.length)return;if(!songMeta.score)chords.forEach((ch,i)=>{const v=voicing(ch.c);const add=(n,b,d,hand,vel)=>events.push({n,b:ch.start+b,d,hand,vel,i});if($('pattern').value==='block'||i===chords.length-1){add(v.left,0,ch.d*.9,'left',.60);v.right.forEach(n=>add(n,0,ch.d*.9,'right',.48));return;}const strikes=ch.hits??+$('strikes').value;if(strikes===4){for(let b=0;b<ch.d;b++){if(b%2===0)add(v.left+(b%4===0?0:7),b,1.6,'left',.51);v.right.forEach(n=>add(n,b,.72,'right',b%2===0?.30:.40));add(v.right[(b+1)%3],b+.5,.42,'right',.16);}return;}const space=ch.d/strikes;for(let hit=0;hit<strikes;hit++){const b=hit*space;add(v.left+(hit%2?7:0),b,Math.min(1.6,space*.92),'left',.51);v.right.forEach(n=>add(n,b,Math.min(.72,space*.62),'right',hit===0?.40:.32));add(v.right[(hit+1)%3],b+space*.52,Math.min(.42,space*.32),'right',.16);}});melody.filter(note=>!note.vocal||$('vocalGuide').checked).forEach(note=>events.push({n:note.midi+(songMeta.score?transpose:0),b:note.start,d:note.beats,hand:note.hand||'right',vel:note.velocity??.55,i:indexAt(note.start)}));events=events.filter(e=>handEnabled(e.hand));events.sort((a,b)=>a.b-b.b);longestNote=events.reduce((longest,e)=>Math.max(longest,e.d),0);}
+function handEnabled(hand) {
+  return hands[hand]?.checked ?? false;
+}
+function buildEvents(){scoreViewKey='';pieceEvents=events=[];if(!chords.length)return;if(!songMeta.score)chords.forEach((ch,i)=>{const v=voicing(ch.c);const add=(n,b,d,hand,vel)=>events.push({n,b:ch.start+b,d,hand,vel,i});if($('pattern').value==='block'||i===chords.length-1){add(v.left,0,ch.d*.9,'left',.60);v.right.forEach(n=>add(n,0,ch.d*.9,'right',.48));return;}const strikes=ch.hits??+$('strikes').value;if(strikes===4){for(let b=0;b<ch.d;b++){if(b%2===0)add(v.left+(b%4===0?0:7),b,1.6,'left',.51);v.right.forEach(n=>add(n,b,.72,'right',b%2===0?.30:.40));add(v.right[(b+1)%3],b+.5,.42,'right',.16);}return;}const space=ch.d/strikes;for(let hit=0;hit<strikes;hit++){const b=hit*space;add(v.left+(hit%2?7:0),b,Math.min(1.6,space*.92),'left',.51);v.right.forEach(n=>add(n,b,Math.min(.72,space*.62),'right',hit===0?.40:.32));add(v.right[(hit+1)%3],b+space*.52,Math.min(.42,space*.32),'right',.16);}});melody.filter(note=>!note.vocal||$('vocalGuide').checked).forEach(note=>events.push({n:note.midi+(songMeta.score?transpose:0),b:note.start,d:note.beats,hand:note.hand||'right',vel:note.velocity??.55,i:indexAt(note.start)}));pieceEvents=events.sort((a,b)=>a.b-b.b);events=pieceEvents.filter(e=>handEnabled(e.hand));longestNote=events.reduce((longest,e)=>Math.max(longest,e.d),0);}
 function updateVolume(){if(master)master.gain.value=muted?0:volume*.68;$('mute').textContent=muted||volume===0?'🔇':'🔊';$('mute').setAttribute('aria-label',muted||volume===0?'Activar sonido':'Silenciar');}
 async function audio(){if(!ctx){const AC=window.AudioContext||window.webkitAudioContext;if(!AC)throw Error('Este navegador no admite audio. Prueba Chrome o Edge.');ctx=new AC();master=ctx.createGain();const compressor=ctx.createDynamicsCompressor();compressor.threshold.value=-16;compressor.ratio.value=5;master.connect(compressor);compressor.connect(ctx.destination);updateVolume();}await ctx.resume();}
 function tone(n,t,hold,vel){const f=440*2**((n-69)/12);const env=ctx.createGain();env.gain.setValueAtTime(0,t);env.gain.linearRampToValueAtTime(vel*.26,t+.005);env.gain.exponentialRampToValueAtTime(Math.max(.0002,vel*.26*Math.exp(-2*hold)),t+Math.max(.015,hold));env.gain.exponentialRampToValueAtTime(.0001,t+hold+.2);env.connect(master);const osc=ctx.createOscillator();if (!pianoWave) pianoWave = ctx.createPeriodicWave(new Float32Array(9),new Float32Array([0,1,.45,.22,.105,.052,.025,.012,.006]));osc.setPeriodicWave(pianoWave);osc.frequency.value=f;osc.connect(env);osc.start(t);osc.stop(t+hold+.23);const voice={osc,env};voices.add(voice);osc.onended=()=>{voices.delete(voice);osc.disconnect();env.disconnect();};}
@@ -392,19 +405,23 @@ function schedule() {
   }
 }
 function rebuildKeyboard() {
-  // Use the scheduler's pitches, including active hands, vocal guide and register.
+  // A muted piece still provides its full range for manual practice.
+  const left = handEnabled('left'), right = handEnabled('right');
+  const solo = left !== right;
+  const pitches = left || right ? events : pieceEvents;
   let lowest = Infinity, highest = -Infinity;
-  for (const {n} of events) {
+  for (const {n} of pitches) {
     if (!Number.isInteger(n) || n < 0 || n > 127) continue;
     lowest = Math.min(lowest, n);
     highest = Math.max(highest, n);
   }
   if (highest < lowest) {
-    lowest = 48 + transpose;
-    highest = 72 + transpose;
+    const center = (solo ? (left ? 48 : 72) : 60) + transpose;
+    lowest = center - (solo ? 8 : 12);
+    highest = center + (solo ? 8 : 12);
   }
   const middle = (lowest + highest) / 2;
-  const halfSpan = Math.max(12, (highest - lowest) / 2 + 2);
+  const halfSpan = Math.max(solo ? 8 : 12, (highest - lowest) / 2 + 2);
   const isBlack = pitch => Boolean(accidentals[pitch % 12]);
   let lo = Math.max(0, Math.floor(middle - halfSpan));
   let hi = Math.min(127, Math.ceil(middle + halfSpan));
@@ -867,7 +884,16 @@ for (const button of document.querySelectorAll('button[data-range]')) {
     if (slider.value !== before) slider.dispatchEvent(new Event('input', {bubbles:true}));
   });
 }
-$('tempo').addEventListener('input',e=>setTempo(+e.target.value));$('tempoReset').addEventListener('click',()=>setTempo(songMeta.tempo||108));$('octave').addEventListener('change',e=>settings(()=>{transpose=+e.target.value;}));$('pattern').addEventListener('change',()=>settings(()=>{}));$('strikes').addEventListener('change',()=>settings(()=>{}));$('vocalGuide').addEventListener('change',()=>settings(()=>{}));$('hands').addEventListener('change',()=>settings(()=>{}));$('repeatPhrase').addEventListener('change',()=>{if(chords.length) go($('repeatPhrase').checked ? phraseAt(current()).start : current());});$('loadManifest').addEventListener('click', () => runCatalogLoad(() =>
+for (const control of handControls) {
+  control.addEventListener('change', ({currentTarget}) => {
+    const {hand} = currentTarget.dataset;
+    for (const mirror of handControls) {
+      if (mirror !== currentTarget && mirror.dataset.hand === hand) mirror.checked = currentTarget.checked;
+    }
+    settings(() => {});
+  });
+}
+$('tempo').addEventListener('input',e=>setTempo(+e.target.value));$('tempoReset').addEventListener('click',()=>setTempo(songMeta.tempo||108));$('octave').addEventListener('change',e=>settings(()=>{transpose=+e.target.value;}));$('pattern').addEventListener('change',()=>settings(()=>{}));$('strikes').addEventListener('change',()=>settings(()=>{}));$('vocalGuide').addEventListener('change',()=>settings(()=>{}));$('repeatPhrase').addEventListener('change',()=>{if(chords.length) go($('repeatPhrase').checked ? phraseAt(current()).start : current());});$('loadManifest').addEventListener('click', () => runCatalogLoad(() =>
   loadManifest(hashManifest() === $('manifestUrl').value.trim() ? requestedStore() : null)));
 $('storeSelect').addEventListener('change', event => {
   const url = currentManifestUrl || $('manifestUrl').value.trim();

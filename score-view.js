@@ -10,10 +10,10 @@ function staffPitchName(midi) {
   const names = ['Do','Do♯','Re','Re♯','Mi','Fa','Fa♯','Sol','Sol♯','La','La♯','Si'];
   return names[midi % 12] + (Math.floor(midi / 12) - 1);
 }
-function staffBar(bar, hand, segments) {
+function staffBar(bar, hand, segments, notes) {
   const start = Math.round(bar.start * scoreTicks);
   const end = Math.round((bar.start + bar.d) * scoreTicks);
-  const tones = events.filter(e => e.hand === hand && e.b < bar.start + bar.d && e.b + e.d > bar.start)
+  const tones = notes.filter(e => e.hand === hand && e.b < bar.start + bar.d && e.b + e.d > bar.start)
     .map(e => ({n:e.n, from:Math.round(e.b * scoreTicks), to:Math.round((e.b + e.d) * scoreTicks)}));
   const points = new Set([start,end]);
   for (const tone of tones) {
@@ -169,7 +169,7 @@ function highlightScore(beat) {
   followScoreSystem(beat);
   const labels = {right:'—', left:'—'};
   for (const note of scoreNotes) {
-    const active = playing && beat >= note.start && beat < note.end;
+    const active = playing && handEnabled(note.hand) && beat >= note.start && beat < note.end;
     const showLabel = staffNames.value === 'both' || staffNames.value === note.hand;
     if (active && showLabel) labels[note.hand] = note.label;
     if (active === note.active) continue;
@@ -216,12 +216,15 @@ function highlightScore(beat) {
 }
 // Measure each phrase offscreen at the width it will occupy in the continuous score.
 function engravePhrase(bars, width) {
-  const hands = ['right','left'].filter(handEnabled);
+  const bothHands = ['right','left'];
+  const activeHands = bothHands.filter(handEnabled);
+  const hands = activeHands.length ? activeHands : bothHands;
+  const staffEvents = activeHands.length ? events : pieceEvents;
   const segments = {left:[], right:[]};
   const abc = ['X:1', 'M:' + (songMeta.meter || '4/4'), 'L:1/8',
     hands.length === 2 ? '%%score {right left}' : '', 'K:C',
     ...hands.flatMap(hand => ['V:' + hand + ' clef=' + (hand === 'left' ? 'bass' : 'treble'),
-      bars.map(bar => staffBar(bar, hand, segments[hand])).join(' ')])].join('\n');
+      bars.map(bar => staffBar(bar, hand, segments[hand], staffEvents)).join(' ')])].join('\n');
   const surface = document.createElement('div');
   const staging = document.createElement('div');
   staging.style.cssText = 'position:fixed;left:-100000px;top:0;visibility:hidden;pointer-events:none;width:' + (width + 30) + 'px';
