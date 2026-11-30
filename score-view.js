@@ -168,8 +168,9 @@ function followScoreSystem(beat) {
 function highlightScore(beat) {
   followScoreSystem(beat);
   const labels = {right:'—', left:'—'};
+  const sounding = playing && playbackMoment().remaining === 0;
   for (const note of scoreNotes) {
-    const active = playing && handEnabled(note.hand) && beat >= note.start && beat < note.end;
+    const active = sounding && handEnabled(note.hand) && beat >= note.start && beat < note.end;
     const showLabel = staffNames.value === 'both' || staffNames.value === note.hand;
     if (active && showLabel) labels[note.hand] = note.label;
     if (active === note.active) continue;
