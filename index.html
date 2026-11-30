@@ -161,7 +161,7 @@ dialog h2{font-size:1.1rem;margin:0}.sequence{display:grid;grid-template-columns
 .score-repeat-preview p{font-size:.8rem;color:#40564a;margin:.2rem 1rem 0}
 #pianoView,#scorePanel,#countInCue{grid-row:2;grid-column:1}
 #countInCue{align-self:start;justify-self:end;z-index:3;margin:.45rem .65rem;padding:.35rem .65rem;border-radius:7px;background:#1a3328;color:#effaf1;font-weight:650;font-variant-numeric:tabular-nums;pointer-events:none}
-#rewindSeconds{width:6rem}
+[data-count-in],#rewindSeconds{width:6rem}
 #headerDetails{margin-inline-start:auto}
 .header-settings{display:flex;flex-wrap:wrap;align-items:center;gap:.3rem .7rem;min-width:0;border:1px solid var(--line);border-radius:7px;padding:.35rem .55rem}
 .header-settings legend{color:var(--muted);font-size:.72rem;padding:0 .2rem}
@@ -181,7 +181,7 @@ dialog h2{font-size:1.1rem;margin:0}.sequence{display:grid;grid-template-columns
 <div id="phraseRail" role="group" aria-label="Seleccionar frase"></div>
 <div class="scrub"><span id="elapsed">0:00</span><span class="adjust-range" role="group" aria-label="Posición"><button type="button" class="adjust" data-range="seek" data-delta="-1" aria-label="Retroceder un pulso" title="Retroceder un pulso">−</button><input type="range" id="seek" min="0" max="306" step="0.05" value="0" aria-label="Posición del acompañamiento"><button type="button" class="adjust" data-range="seek" data-delta="1" aria-label="Avanzar un pulso" title="Avanzar un pulso">+</button></span><span id="duration"></span></div></div>
 <nav class="tools" aria-label="Herramientas de práctica"><button id="play" aria-label="Reproducir">▶</button><button id="reset" aria-label="Volver al inicio">↺</button><button id="rewind" type="button" aria-label="Retroceder 3 segundos">−3 s</button>
-<button data-panel="bars">Compases</button><button data-panel="sound">Ritmo y volumen</button>
+<button data-panel="bars">Compases</button><button data-panel="sound">Reproducción</button>
 <button data-panel="config" aria-label="Configuración">⚙ Ajustes</button><button data-panel="library">Biblioteca</button>
 <button id="viewSwitch" aria-pressed="false">Ver partitura</button><button id="full" aria-label="Pantalla completa">⛶ Pantalla completa</button></nav>
 <section class="panels">
@@ -198,7 +198,6 @@ dialog h2{font-size:1.1rem;margin:0}.sequence{display:grid;grid-template-columns
 <label class="field">Forma de tocar<select id="pattern"><option value="rhythm">Acompañamiento rítmico</option><option value="block">Acordes juntos · sencillo</option></select></label>
 <label class="field">Golpes por acorde<select id="strikes"><option value="4" selected>4 · patrón original</option><option value="3">3 · más espaciado</option><option value="2">2 · muy espaciado</option></select></label>
 <label class="field">Nombres en la partitura<select id="staffNames"><option value="both">Ambas claves</option><option value="right">Solo clave de sol</option><option value="left">Solo clave de fa</option><option value="off">Ocultos</option></select></label>
-<label class="field">Retroceso (segundos)<input type="number" id="rewindSeconds" min="1" step="1" value="3"></label>
 <fieldset class="header-settings" id="headerSettings">
   <legend>Información del encabezado</legend>
   <label class="check"><input type="checkbox" value="title" checked> Título</label>
@@ -208,8 +207,11 @@ dialog h2{font-size:1.1rem;margin:0}.sequence{display:grid;grid-template-columns
   <button id="toggleHeaderFields" type="button">Ocultar todo</button>
 </fieldset>
 <div id="vocalControls" hidden><label><input type="checkbox" id="vocalGuide" checked> Tocar la melodía vocal en piano</label></div></div>
-<div id="sound" class="tray" hidden><button id="mute" aria-label="Silenciar">🔊</button><div class="volume"><span class="adjust-range" role="group" aria-label="Volumen"><button type="button" class="adjust" data-range="volume" data-delta="-5" aria-label="Bajar el volumen cinco puntos" title="Bajar el volumen cinco puntos">−</button><input id="volume" type="range" min="0" max="100" value="70" aria-label="Volumen"><button type="button" class="adjust" data-range="volume" data-delta="5" aria-label="Subir el volumen cinco puntos" title="Subir el volumen cinco puntos">+</button></span></div><div class="tempo-control">Ritmo <output id="tempoLabel">108 BPM</output><span class="adjust-range" role="group" aria-label="Tempo"><button type="button" class="adjust" data-range="tempo" data-delta="-1" aria-label="Reducir el tempo un BPM" title="Reducir el tempo un BPM">−</button><input id="tempo" type="range" min="40" max="200" value="108" aria-label="Velocidad en pulsos por minuto"><button type="button" class="adjust" data-range="tempo" data-delta="1" aria-label="Aumentar el tempo un BPM" title="Aumentar el tempo un BPM">+</button></span></div><button id="tempoReset" aria-label="Restablecer ritmo a 108 BPM">108</button></div>
-<div id="bars" class="tray" hidden><div id="barStrip" class="chords"></div><button id="prev" aria-label="Acorde anterior">← Anterior</button> <button id="next" aria-label="Acorde siguiente">Siguiente →</button><label class="check"><input type="checkbox" id="repeatPhrase"> Repetir esta frase</label><button id="showAll">Ver todos</button></div>
+<div id="sound" class="tray" hidden><button id="mute" aria-label="Silenciar">🔊</button><div class="volume"><span class="adjust-range" role="group" aria-label="Volumen"><button type="button" class="adjust" data-range="volume" data-delta="-5" aria-label="Bajar el volumen cinco puntos" title="Bajar el volumen cinco puntos">−</button><input id="volume" type="range" min="0" max="100" value="70" aria-label="Volumen"><button type="button" class="adjust" data-range="volume" data-delta="5" aria-label="Subir el volumen cinco puntos" title="Subir el volumen cinco puntos">+</button></span></div><div class="tempo-control">Ritmo <output id="tempoLabel">108 BPM</output><span class="adjust-range" role="group" aria-label="Tempo"><button type="button" class="adjust" data-range="tempo" data-delta="-1" aria-label="Reducir el tempo un BPM" title="Reducir el tempo un BPM">−</button><input id="tempo" type="range" min="40" max="200" value="108" aria-label="Velocidad en pulsos por minuto"><button type="button" class="adjust" data-range="tempo" data-delta="1" aria-label="Aumentar el tempo un BPM" title="Aumentar el tempo un BPM">+</button></span></div><button id="tempoReset" aria-label="Restablecer ritmo a 108 BPM">108</button>
+<label class="field">Cuenta previa al reproducir (s)<input type="number" id="playCountIn" data-count-in="playback" min="0" step="1" value="2"></label>
+<label class="field">Retroceso (segundos)<input type="number" id="rewindSeconds" min="1" step="1" value="3"></label></div>
+<div id="bars" class="tray" hidden><div id="barStrip" class="chords"></div><button id="prev" aria-label="Acorde anterior">← Anterior</button> <button id="next" aria-label="Acorde siguiente">Siguiente →</button><label class="check"><input type="checkbox" id="repeatPhrase"> Repetir esta frase</label><button id="showAll">Ver todos</button>
+<label class="field">Cuenta previa de frase (s)<input type="number" id="phraseCountIn" data-count-in="phrase" min="0" step="1" value="2"></label></div>
 </section>
 <div class="feedback"><p id="catalogStatus" class="hint" role="status" hidden></p><span id="status" class="sr-only" role="status">Listo para tocar</span>
 </div></div>
@@ -286,7 +288,7 @@ let chords=[],phrases=[],melody=[],total=0,songMeta={title:'Biblioteca de piano'
 function prepareSong(data,meta={},notes=[]){chords=[];phrases=[];melody=notes;total=0;data.forEach((phrase,row)=>{const start=total;phrase.chords.forEach(spec=>{const d=+spec.beats,hits=spec.hits??null;if((!meta.score&&!Number.isFinite(voicing(spec.symbol).left))||!Number.isFinite(d)||d<=0||(hits!==null&&(!Number.isInteger(hits)||hits<1)))throw Error('Hay un acorde, duración o cantidad de golpes no válidos en el XML.');chords.push({c:spec.symbol,d,start:total,row,hits});total+=d;});phrases.push({id:phrase.id||`frase-${row+1}`,label:phrase.label||`Frase ${row+1}`,start,end:total,row});});if(!chords.length)throw Error('El XML no contiene acordes.');songMeta={...songMeta,...meta};$('songTitle').textContent=songMeta.title||'Canción sin título';$('songArtist').textContent=songMeta.artist||'Acompañamiento para piano';}
 let bpm=108,transpose=-12,volume=.7,muted=false,playing=false,pos=0,anchorBeat=0,anchorTime=0,ctx,master,timer,nextEvent=0,events=[],shown=-1;
 const audioLookahead = 1.25; // Seconds already queued on the independent Web Audio clock.
-const countInSeconds = 3;
+const countIn = {playback:2, phrase:2};
 let pieceEvents = [];
 let loopRange = null, queuedCycles = 0, pianoWave = null, longestNote = 0;
 const voices=new Set(),keys=new Map(),geometry=new Map(),buttons=[];
@@ -308,9 +310,9 @@ function playbackMoment() {
     const firstEnd = (loopRange.end - anchorBeat) * secondsPerBeat;
     if (elapsed >= firstEnd) {
       const loopDuration = (loopRange.end - loopRange.start) * secondsPerBeat;
-      const phase = (elapsed - firstEnd) % (countInSeconds + loopDuration);
-      if (phase < countInSeconds) return {beat:loopRange.start, remaining:countInSeconds-phase};
-      return {beat:loopRange.start + (phase-countInSeconds) / secondsPerBeat, remaining:0};
+      const phase = (elapsed - firstEnd) % (countIn.phrase + loopDuration);
+      if (phase < countIn.phrase) return {beat:loopRange.start, remaining:countIn.phrase-phase};
+      return {beat:loopRange.start + (phase-countIn.phrase) / secondsPerBeat, remaining:0};
     }
   }
   return {beat:anchorBeat + elapsed / secondsPerBeat, remaining:0};
@@ -321,7 +323,7 @@ function showCountIn(remaining) {
   const visible = playing && remaining > .05;
   if (cue.hidden === visible) cue.hidden = !visible;
   if (!visible) return;
-  const message = 'Empieza en ' + Math.min(countInSeconds, Math.ceil(remaining));
+  const message = 'Empieza en ' + Math.ceil(remaining - .00001);
   if (cue.textContent !== message) cue.textContent = message;
 }
 function firstEventAt(beat) {
@@ -364,7 +366,7 @@ function releaseScreenLock() {
 }
 
 function pause(){playbackRequest++;preparing=false;if(playing)pos=Math.min(total,current());playing=false;showCountIn(0);clearInterval(timer);releaseScreenLock();stopVoices();$('play').textContent='▶';$('play').setAttribute('aria-label','Reproducir');$('status').textContent='En pausa';}
-async function start(lead = countInSeconds) {
+async function start(lead = countIn.playback) {
   if (!chords.length || playing || preparing) return;
   if (pos >= total) pos = 0;
   const request = ++playbackRequest;
@@ -423,7 +425,7 @@ function schedule() {
   }
   // The clock and the queue share the same pause between passes.
   const cycleDuration = loopRange
-    ? (end-loopRange.start)*secondsPerBeat + countInSeconds : 0;
+    ? (end-loopRange.start)*secondsPerBeat + countIn.phrase : 0;
   const horizon = now + audioLookahead;
   for (;;) {
     const offset = queuedCycles * cycleDuration;
@@ -437,7 +439,7 @@ function schedule() {
       const startTime = Math.max(now,onset);
       if (finish > startTime) tone(event.n,startTime,finish-startTime,event.vel);
     }
-    if (!loopRange || endTime + offset + countInSeconds > horizon) return;
+    if (!loopRange || endTime + offset + countIn.phrase > horizon) return;
     queuedCycles++;
     nextEvent = firstEventAt(loopRange.start-.00001);
   }
@@ -546,12 +548,12 @@ function updatePhrasePosition(row, beat, elapsed) {
     seekDescription = description;
   }
 }
-function jumpButton(label, beat, {closeDialog = false, lead} = {}) {
+function jumpButton(label, beat, {closeDialog = false, isPhrase = false} = {}) {
   const button = document.createElement('button');
   button.textContent = label;
   button.onclick = () => {
     if (closeDialog) allBars.close();
-    go(beat, lead);
+    go(beat, isPhrase ? countIn.phrase : undefined);
   };
   return button;
 }
@@ -563,14 +565,14 @@ function buildSequence() {
   $('barStrip').replaceChildren();
   buttons.length = phraseButtons.length = 0;
   for (const phrase of phrases) {
-    const step = jumpButton(phrase.label, phrase.start, {lead:countInSeconds});
+    const step = jumpButton(phrase.label, phrase.start, {isPhrase:true});
     phraseButtons.push(step);
     $('phraseRail').append(step);
     const section = document.createElement('section');
     section.className = 'phrase';
     const group = document.createElement('div');
     group.className = 'chords';
-    section.append(jumpButton(phrase.label, phrase.start, {closeDialog:true, lead:countInSeconds}), group);
+    section.append(jumpButton(phrase.label, phrase.start, {closeDialog:true, isPhrase:true}), group);
     sequence.append(section);
     for (const ch of chords.filter(ch => ch.row === phrase.row)) {
       const button = jumpButton(chordLabel(ch.c), ch.start, {closeDialog:true});
@@ -716,7 +718,7 @@ function draw(position, remaining = 0) {
   }
   pen.setTransform(dpr, 0, 0, dpr, 0, 0);
   pen.clearRect(0, 0, width, height);
-  const horizon = Math.max(6, countInSeconds * bpm / 60 + .5);
+  const horizon = Math.max(6, Math.max(countIn.playback, countIn.phrase, remaining) * bpm / 60 + .5);
   const pixelsPerBeat = height / horizon;
 
   for (const [pitch, key] of geometry) {
@@ -756,6 +758,26 @@ function draw(position, remaining = 0) {
     drawFallingNote(event, geometry.get(event.n), beat, width, height, pixelsPerBeat);
   }
 }
+for (const input of document.querySelectorAll('[data-count-in]')) {
+  const kind = input.dataset.countIn;
+  const key = 'piano.countIn.' + kind;
+  function setSeconds(value) {
+    if (Number.isSafeInteger(value) && value >= 0) countIn[kind] = value;
+    if (input.valueAsNumber !== countIn[kind]) input.value = countIn[kind];
+  }
+  try { setSeconds(window.xo?.storage.getKey(key)?.seconds); } catch {}
+  input.addEventListener('change', () => {
+    const previous = countIn[kind];
+    const {beat, remaining} = playbackMoment();
+    setSeconds(input.valueAsNumber);
+    if (countIn[kind] === previous) return;
+    try { window.xo?.storage.setKey(key, {seconds:countIn[kind]}); } catch {}
+    if (kind === 'phrase' && playing && loopRange) {
+      // Re-anchor the loop when its timing changes, without shifting the current beat.
+      go(beat, Math.min(remaining, countIn.phrase));
+    }
+  });
+}
 const rewindSetting = $('rewindSeconds');
 let rewindSeconds = 3;
 function setRewindSeconds(value) {
@@ -769,7 +791,7 @@ rewindSetting.addEventListener('change', () => {
   setRewindSeconds(rewindSetting.valueAsNumber);
   try { window.xo?.storage.setKey('piano.rewindSeconds', rewindSeconds); } catch {}
 });
-$('rewind').addEventListener('click', () => go(current() - rewindSeconds * bpm / 60, countInSeconds));
+$('rewind').addEventListener('click', () => go(current() - rewindSeconds * bpm / 60, countIn.playback));
 $('play').addEventListener('click',()=>(playing||preparing)?pause():start());$('reset').addEventListener('click',()=>{pause();go(0);$('status').textContent=chords.length?'Listo para tocar':'Carga un manifiesto y elige una partitura';});$('prev').addEventListener('click',()=>{if(chords.length)go(chords[Math.max(0,indexAt(current())-1)].start);});$('next').addEventListener('click',()=>{if(chords.length)go(chords[Math.min(chords.length-1,indexAt(current())+1)].start);});$('seek').max=total;$('seek').addEventListener('input',e=>go(+e.target.value));
 function settings(change) {
   const resume = playing || preparing;
@@ -978,7 +1000,7 @@ for (const control of handControls) {
 $('tempo').addEventListener('input',e=>setTempo(+e.target.value));$('tempoReset').addEventListener('click',()=>setTempo(songMeta.tempo||108));$('octave').addEventListener('change',e=>settings(()=>{transpose=+e.target.value;}));$('pattern').addEventListener('change',()=>settings(()=>{}));$('strikes').addEventListener('change',()=>settings(()=>{}));$('vocalGuide').addEventListener('change',()=>settings(()=>{}));$('repeatPhrase').addEventListener('change', event => {
   if (!chords.length) return;
   const beat = current();
-  if (event.currentTarget.checked) go(phraseAt(beat).start, countInSeconds);
+  if (event.currentTarget.checked) go(phraseAt(beat).start, countIn.phrase);
   else go(beat);
 });$('loadManifest').addEventListener('click', () => runCatalogLoad(() =>
   loadManifest(hashManifest() === $('manifestUrl').value.trim() ? requestedStore() : null)));
